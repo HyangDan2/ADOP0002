@@ -85,7 +85,12 @@ export default function App() {
   useEffect(() => {
     const onHash = () => setTool(toolFromHash(window.location.hash));
     window.addEventListener('hashchange', onHash);
-    if (!window.location.hash) window.location.replace(`${window.location.pathname}#/dashboard`);
+    const hash = window.location.hash;
+    // A legacy route (#/sheet …) or an empty hash lands on the dashboard, and the
+    // address bar is corrected so the link is shareable.
+    if (!hash || !TOOLS.some((entry) => `#/${entry.id}` === hash)) {
+      window.location.replace(`${window.location.pathname}#/dashboard`);
+    }
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
 
