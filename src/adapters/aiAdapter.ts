@@ -449,6 +449,7 @@ async function callProvider(
   apiKey: string,
   prompt: string,
   signal?: AbortSignal,
+  systemPrompt: string = SYSTEM_PROMPT,
 ): Promise<string> {
   const endpoint = endpointFor(settings);
   const timeout = new AbortController();
@@ -471,7 +472,7 @@ async function callProvider(
           model: settings.model,
           max_tokens: settings.maxOutputTokens,
           temperature: settings.temperature,
-          system: SYSTEM_PROMPT,
+          system: systemPrompt,
           messages: [{ role: 'user', content: prompt }],
         }),
       });
@@ -482,7 +483,7 @@ async function callProvider(
         redirect: 'error',
         headers: { 'content-type': 'application/json', 'x-goog-api-key': apiKey },
         body: JSON.stringify({
-          systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
+          systemInstruction: { parts: [{ text: systemPrompt }] },
           contents: [{ role: 'user', parts: [{ text: prompt }] }],
           generationConfig: {
             temperature: settings.temperature,
@@ -501,7 +502,7 @@ async function callProvider(
           temperature: settings.temperature,
           max_tokens: settings.maxOutputTokens,
           messages: [
-            { role: 'system', content: SYSTEM_PROMPT },
+            { role: 'system', content: systemPrompt },
             { role: 'user', content: prompt },
           ],
         }),
@@ -585,6 +586,21 @@ export async function propose(
       elapsedMs: stop(),
     };
   }
+}
+
+/**
+ * One completion with a caller-supplied system prompt. The cost-analysis panel
+ * keeps its own prompt; the ML gateway borrows the same transport so the BYOK
+ * settings, timeouts and redirect refusal are shared rather than duplicated.
+ */
+export async function completeText(
+  settings: AiConnectionSettings,
+  apiKey: string,
+  systemPrompt: string,
+  prompt: string,
+  signal?: AbortSignal,
+): Promise<string> {
+  return callProvider(settings, apiKey, prompt, signal, systemPrompt);
 }
 
 /* ----------------------------- connection test -------------------------- */

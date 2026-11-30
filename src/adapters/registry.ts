@@ -1,74 +1,77 @@
 /**
  * The five studios of 白花館, addressed by hash so every view is linkable and the
- * browser's back button works (the same routing shape the other HD2Lab apps use).
+ * browser's back button works.
+ *
+ * Phase 1 scope correction moved the product from a BOM cost sheet to an ML
+ * platform. The former studios (`sheet` / `builder` / `analyzer` / `docs` /
+ * `catalog`) are kept in the repository for reference — their engine, tools and
+ * tests still compile — but they are deliberately absent from `TOOLS`, so no
+ * navigation path exposes the BOM calculator, formula parser, DAG builder or
+ * scenario calculator as a default tab.
  */
 
-export type ToolId = 'sheet' | 'builder' | 'analyzer' | 'docs' | 'catalog';
+export type ToolId = 'dashboard' | 'data' | 'arena' | 'predict' | 'insights';
 
 export interface ToolMeta {
   id: ToolId;
   path: string;
-  /** Japanese studio name, e.g. 白妙. */
+  /** Japanese studio name shown beside the functional label. */
   japanese: string;
-  /** Functional label shown beside the Japanese name. */
   label: string;
   tagline: string;
   longDescription: string;
-  phase: 1 | 2;
 }
 
 export const TOOLS: readonly ToolMeta[] = [
   {
-    id: 'sheet',
-    path: '#/sheet',
-    japanese: '白妙',
-    label: '原価シート',
-    tagline: '数量と単価を、その場で原価に。',
+    id: 'dashboard',
+    path: '#/dashboard',
+    japanese: 'ダッシュボード',
+    label: 'Dashboard',
+    tagline: 'いま一番よく当てるモデルは、どれか。',
     longDescription:
-      'カテゴリごとの原価シート。行を編集すると総原価・単位原価・目標との差が即座に更新され、数式の行には fx の印が付きます。シナリオを切り替えれば同じシートが別の条件で計算されます。',
-    phase: 1,
+      '学習結果の入口。グローバル／系統別チャンピオン、アルゴリズム・リーダーボード、実測 vs 予測、残差、再学習による性能推移をひとつの画面に集約します。',
   },
   {
-    id: 'builder',
-    path: '#/builder',
-    japanese: '花菱',
-    label: '数式ビルダー',
-    tagline: '計算のつながりを、目で確かめる。',
+    id: 'data',
+    path: '#/data',
+    japanese: 'プロジェクト・データ',
+    label: 'Project & Data',
+    tagline: 'X と Y を、自分の言葉で定義する。',
     longDescription:
-      '数式がどの行から何を読んでいるかを有向グラフで表示します。ノードを選ぶと上流の入力と下流への影響が浮かび上がり、関数パレットと変数チップで数式を組み立てて、その場で検証・適用できます。',
-    phase: 1,
+      'モデリング・プロジェクトの作成と実測データの管理。説明変数 X の数・型・範囲、目的変数 Y を宣言し、サンプル生成・CSV・手入力でデータを積み上げます。',
   },
   {
-    id: 'analyzer',
-    path: '#/analyzer',
-    japanese: '千草',
-    label: 'データ分析',
-    tagline: 'どこが動くと、いくら動くのか。',
+    id: 'arena',
+    path: '#/arena',
+    japanese: '学習・リーダーボード',
+    label: 'Training & Arena',
+    tagline: '7 つのアルゴリズムを、同じ土俵で。',
     longDescription:
-      '感度分析・モンテカルロ・ベンチマーク照合をまとめて扱う分析スタジオ。Phase 2 で有効化されます。現在の原価構造と上位費目はここでいつでも確認できます。',
-    phase: 2,
+      '7 種の回帰アルゴリズムを同一の分割・同一の CV で学習し、MAE・RMSE・R² で順位づけします。再学習の履歴とチャンピオン交代の判断もここに残ります。',
   },
   {
-    id: 'docs',
-    path: '#/docs',
-    japanese: '白羽',
-    label: '仕様・監査',
-    tagline: '計算の根拠を、そのまま残す。',
+    id: 'predict',
+    path: '#/predict',
+    japanese: '予測シミュレーター',
+    label: 'Predict',
+    tagline: '新しい仕様から、原価を当てる。',
     longDescription:
-      'モデルの要約・数式・診断・監査用 JSON をひとつの画面に。Phase 2 ではスナップショット間の差分と監査ログの通時比較が加わります。',
-    phase: 2,
+      'スキーマから自動生成される入力フォームに新しい仕様 X を入れると、運用チャンピオンが Y を推定し、モデル情報と予測区間を返します。',
   },
   {
-    id: 'catalog',
-    path: '#/catalog',
-    japanese: '花暦',
-    label: '単価カタログ',
-    tagline: '相場を、静かに持ち込む。',
+    id: 'insights',
+    path: '#/insights',
+    japanese: '分析・出力',
+    label: 'AI & Export',
+    tagline: '数字が語っていることを、言葉にする。',
     longDescription:
-      'カテゴリ別の参考単価レンジ。検索して、そのまま原価シートの行として取り込めます。Phase 2 では外部ベンチマークの自動更新と社内実績との突合が加わります。',
-    phase: 2,
+      '実際の評価結果（チャンピオン指標・残差・特徴量寄与・再学習差分）を AI ゲートウェイで分析します。接続がなくてもローカル解析が同じ画面に答えます。JSON / CSV / XLSX で出力できます。',
   },
 ];
+
+/** Preserved in the repository, intentionally not routed. */
+export const LEGACY_TOOL_IDS = ['sheet', 'builder', 'analyzer', 'docs', 'catalog'] as const;
 
 export function toolFromHash(hash: string): ToolMeta {
   const match = hash.match(/^#\/([a-z]+)/);

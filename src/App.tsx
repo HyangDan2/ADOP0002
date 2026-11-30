@@ -3,14 +3,15 @@ import { Emblem } from './components/Emblem';
 import { ConnectionSettingsModal } from './components/ConnectionSettingsModal';
 import { Badge } from './components/ui';
 import { TOOLS, toolFromHash, type ToolMeta } from './adapters/registry';
-import { useModel } from './state/ModelProvider';
+import { useMl } from './state/MlProvider';
 import { loadAiSettings, profileFor, sessionApiKey } from './adapters/aiAdapter';
-import { SheetTool } from './tools/sheet/SheetTool';
-import { BuilderTool } from './tools/builder/BuilderTool';
-import { AnalyzerTool } from './tools/analyzer/AnalyzerTool';
-import { DocsTool } from './tools/docs/DocsTool';
-import { CatalogTool } from './tools/catalog/CatalogTool';
-import { formatMoney, formatPercent, timeAgo } from './lib/format';
+import { DashboardTool } from './tools/ml/DashboardTool';
+import { DataTool } from './tools/ml/DataTool';
+import { ArenaTool } from './tools/ml/ArenaTool';
+import { PredictTool } from './tools/ml/PredictTool';
+import { InsightsTool } from './tools/ml/InsightsTool';
+import { formatMetric } from './tools/ml/shared';
+import { timeAgo } from './lib/format';
 
 type Theme = 'dark' | 'light';
 const THEME_KEY = 'adop0002.theme';
@@ -42,7 +43,7 @@ export default function App() {
   const [engineLabel, setEngineLabel] = useState('ローカル');
   const [engineWarn, setEngineWarn] = useState<string | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
-  const { model, evaluation, saveState, saveError, storageLabel, toast, dismissToast, resetAll } = useModel();
+  const { project, run, status, loadError, saveState, saveError, storageLabel, toast, dismissToast, resetAll } = useMl();
 
   const refreshEngine = useCallback(() => {
     const settings = loadAiSettings();
@@ -84,7 +85,7 @@ export default function App() {
   useEffect(() => {
     const onHash = () => setTool(toolFromHash(window.location.hash));
     window.addEventListener('hashchange', onHash);
-    if (!window.location.hash) window.location.replace(`${window.location.pathname}#/sheet`);
+    if (!window.location.hash) window.location.replace(`${window.location.pathname}#/dashboard`);
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
 
@@ -110,30 +111,30 @@ export default function App() {
   };
 
   const body =
-    tool.id === 'sheet' ? (
-      <SheetTool />
-    ) : tool.id === 'builder' ? (
-      <BuilderTool />
-    ) : tool.id === 'analyzer' ? (
-      <AnalyzerTool />
-    ) : tool.id === 'docs' ? (
-      <DocsTool />
+    tool.id === 'data' ? (
+      <DataTool />
+    ) : tool.id === 'arena' ? (
+      <ArenaTool />
+    ) : tool.id === 'predict' ? (
+      <PredictTool />
+    ) : tool.id === 'insights' ? (
+      <InsightsTool onOpenConnection={() => setConnectionOpen(true)} />
     ) : (
-      <CatalogTool />
+      <DashboardTool />
     );
 
-  const errors = evaluation?.issues.filter((issue) => issue.severity === 'error').length ?? 0;
+  const champion = run?.operational ?? null;
 
   return (
     <div className="app-shell">
       <header className="topbar">
-        <a className="brand" href="#/sheet" onClick={() => go('sheet')} aria-label="HD2Lab 白花館 ホーム">
+        <a className="brand" href="#/dashboard" onClick={() => go('dashboard')} aria-label="HD2Lab 白花館 ホーム">
           <span className="brand-mark">
             <Emblem size={26} />
           </span>
           <span className="brand-title">
             <b>HD2Lab 白花館</b>
-            <span>Cost Modeling Studio</span>
+            <span>Auto-ML Studio</span>
           </span>
         </a>
         <span className="brand-divider" aria-hidden="true" />
@@ -149,7 +150,6 @@ export default function App() {
             >
               <span className="jp">{item.japanese}</span>
               <span className="en">{item.label}</span>
-              {item.phase === 2 ? <span className="phase-dot" aria-label="Phase 2" /> : null}
             </button>
           ))}
         </nav>
@@ -176,7 +176,10 @@ export default function App() {
             {theme === 'dark' ? (
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
                 <circle cx="12" cy="12" r="4.2" />
-                <path d="M12 2v2.4M12 19.6V22M2 12h2.4M19.6 12H22M4.9 4.9l1.7 1.7M17.4 17.4l1.7 1.7M19.1 4.9l-1.7 1.7M6.6 17.4l-1.7 1.7" strokeLinecap="round" />
+                <path
+                  d="M12 2v2.4M12 19.6V22M2 12h2.4M19.6 12H22M4.9 4.9l1.7 1.7M17.4 17.4l1.7 1.7M19.1 4.9l-1.7 1.7M6.6 17.4l-1.7 1.7"
+                  strokeLinecap="round"
+                />
               </svg>
             ) : (
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
@@ -208,10 +211,7 @@ export default function App() {
                 {TOOLS.map((item) => (
                   <button key={item.id} type="button" role="menuitem" onClick={() => go(item.id)}>
                     <span className="menu-jp">{item.japanese}</span>
-                    <span>
-                      {item.label}
-                      {item.phase === 2 ? ' · Phase 2' : ''}
-                    </span>
+                    <span>{item.label}</span>
                   </button>
                 ))}
                 <div className="menu-sep" />
@@ -242,7 +242,7 @@ export default function App() {
                     }}
                   >
                     <span className="menu-jp">実行</span>
-                    <span>すべてのモデルを初期化する</span>
+                    <span>すべてのプロジェクトを初期化する</span>
                   </button>
                 ) : (
                   <button type="button" role="menuitem" className="menu-danger" onClick={() => setConfirmReset(true)}>
@@ -277,41 +277,57 @@ export default function App() {
               <h1>
                 <span className="jp">{tool.japanese}</span>
                 <span>{tool.label}</span>
-                {tool.phase === 2 ? <Badge tone="soft">Phase 2</Badge> : <Badge tone="soft">Phase 1</Badge>}
+                <Badge tone="soft">Phase 1</Badge>
               </h1>
               <p>{tool.longDescription}</p>
             </div>
             <div className="head-actions">
               <Badge>ブラウザ完結</Badge>
-              {model ? <Badge>{model.currency}</Badge> : null}
+              {project ? <Badge>{project.features.length} X → {project.target.name}</Badge> : null}
             </div>
           </div>
 
           <div className="tool-view" key={tool.id}>
-            {body}
+            {status === 'loading' ? (
+              <div className="tool-body">
+                <div className="loading-pane">プロジェクトを読み込んでいます…</div>
+              </div>
+            ) : status === 'error' ? (
+              <div className="tool-body">
+                <div className="loading-pane error">{loadError ?? '読み込みに失敗しました。'}</div>
+              </div>
+            ) : (
+              body
+            )}
           </div>
 
           <footer className="statusbar" aria-label="状態">
-            <span className="status-model" title={model?.name}>
-              {model?.name ?? 'モデル未読込'}
+            <span className="status-model" title={project?.name}>
+              {project?.name ?? 'プロジェクト未読込'}
             </span>
-            {evaluation ? (
+            {project ? (
               <>
                 <span className="sep" aria-hidden="true" />
-                <span>{evaluation.items.length} 品目</span>
-                <span>{formatMoney(evaluation.grandTotal, model?.currency ?? 'JPY')}</span>
-                <span>粗利 {formatPercent(evaluation.margin.marginRate, 1)}</span>
-                <span className={errors > 0 ? 'err' : 'ok'}>
-                  {errors > 0 ? `エラー ${errors}` : '診断 OK'}
-                </span>
-                <span className="calc-time">再計算 {evaluation.elapsedMs.toFixed(1)} ms</span>
+                <span>{project.rows.length} 行</span>
+                <span>X {project.features.length}</span>
+                {champion ? (
+                  <span className="ok">
+                    {champion.label} · RMSE {formatMetric(champion.test.rmse)} · R² {formatMetric(champion.test.r2, 3)}
+                  </span>
+                ) : (
+                  <span>未学習</span>
+                )}
+                {run ? <span className="calc-time">第 {run.round} 回 · {run.elapsedMs.toFixed(0)} ms</span> : null}
               </>
             ) : null}
             <span className="status-right">
-              <span className={`save-state ${saveState === 'saved' ? 'ok' : saveState === 'error' ? 'err' : ''}`} title={saveError ?? storageLabel}>
+              <span
+                className={`save-state ${saveState === 'saved' ? 'ok' : saveState === 'error' ? 'err' : ''}`}
+                title={saveError ?? storageLabel}
+              >
                 <span className={`save-dot ${saveState}`} aria-hidden="true" />
                 {SAVE_LABEL[saveState]}
-                {saveState === 'saved' && model ? ` · ${timeAgo(model.updatedAt)}` : ''}
+                {saveState === 'saved' && project ? ` · ${timeAgo(project.updatedAt)}` : ''}
               </span>
               <span className="storage-note">{storageLabel}</span>
             </span>

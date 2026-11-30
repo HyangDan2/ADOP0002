@@ -3,36 +3,40 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import App from '../src/App';
-import { ModelProvider } from '../src/state/ModelProvider';
-import { resetDriverForTests } from '../src/lib/modelStore';
+import { MlProvider } from '../src/state/MlProvider';
+import { resetDriverForTests } from '../src/lib/mlStore';
 
 /**
- * Smoke test of the real app shell: the samples must load from storage, the
- * sheet must render its numbers, and each studio must mount without throwing.
- * It catches the class of bug that unit tests cannot — a broken component tree.
+ * Smoke test of the real app shell: the ML provider must load, the five studios
+ * must mount, and the eight acceptance steps must work through the actual UI —
+ * create the sample project, generate 200 rows, train, append 50 rows (which
+ * retrains automatically), and predict a new specification. It catches the class
+ * of bug unit tests cannot: a broken component tree or a dead button.
  */
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 let container: HTMLDivElement;
 let root: Root;
 
-async function settle(times = 6) {
+async function settle(times = 6, delay = 30) {
   for (let index = 0; index < times; index += 1) {
     // eslint-disable-next-line no-await-in-loop
     await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 40));
+      await new Promise((resolve) => setTimeout(resolve, delay));
     });
   }
 }
 
-async function mount(hash = '#/sheet') {
+async function mount(hash = '#/dashboard') {
   window.location.hash = hash;
   container = document.createElement('div');
   document.body.appendChild(container);
   root = createRoot(container);
   await act(async () => {
-    root.render(createElement(ModelProvider, null, createElement(App)));
+    root.render(createElement(MlProvider, null, createElement(App)));
   });
-  await settle();
+  await settle(8, 40);
 }
 
 async function go(hash: string) {
@@ -41,6 +45,43 @@ async function go(hash: string) {
     window.dispatchEvent(new HashChangeEvent('hashchange'));
   });
   await settle(3);
+}
+
+function byTestId(id: string): HTMLElement | null {
+  return container.querySelector<HTMLElement>(`[data-testid="${id}"]`);
+}
+
+async function waitForElement(id: string, timeout = 60_000) {
+  const started = Date.now();
+  while (Date.now() - started < timeout) {
+    if (byTestId(id)) return;
+    // eslint-disable-next-line no-await-in-loop
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+  }
+  throw new Error(`timeout waiting for [data-testid="${id}"]`);
+}
+
+async function click(id: string) {
+  const element = byTestId(id);
+  expect(element, `missing [data-testid="${id}"]`).not.toBeNull();
+  await act(async () => {
+    element!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    await new Promise((resolve) => setTimeout(resolve, 30));
+  });
+}
+
+async function waitForText(text: string, timeout = 30_000) {
+  const started = Date.now();
+  while (Date.now() - started < timeout) {
+    if ((container.textContent ?? '').includes(text)) return;
+    // eslint-disable-next-line no-await-in-loop
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+  }
+  throw new Error(`timeout waiting for “${text}”. Screen: ${(container.textContent ?? '').slice(0, 600)}`);
 }
 
 beforeEach(() => {
@@ -56,110 +97,100 @@ afterEach(async () => {
   container.remove();
 });
 
-describe('app shell', () => {
-  it('loads the sample model into the sheet', async () => {
+describe('ML app shell', () => {
+  it('lands on the dashboard with the five studios', async () => {
     await mount();
     const text = container.textContent ?? '';
     expect(text).toContain('白花館');
-    expect(text).toContain('Cloud SaaS AI プラットフォーム 月次原価');
-    expect(container.querySelector<HTMLInputElement>('[data-testid="qty-ENG_LABOR"]')?.value).toBe('12');
-    expect(text).toContain('総原価');
-    // The seeded total is rendered in the summary and the footer.
-    expect(text).toContain('22,073,684');
-    expect(container.querySelector('[data-testid="grand-total"]')?.textContent).toContain('22,073,684');
-    // Category subtotals.
-    expect(text).toContain('人件費');
-    expect(text).toContain('クラウド');
+    expect(text).toContain('Auto-ML Studio');
+    for (const id of ['dashboard', 'data', 'arena', 'predict', 'insights']) {
+      expect(byTestId(`tab-${id}`)).not.toBeNull();
+    }
+    expect(byTestId('dashboard-empty')).not.toBeNull();
+    expect(text).toContain('最初のベンチマークを実行する');
   });
 
-  it('renders the five studios without throwing', async () => {
-    await mount('#/sheet');
-    expect(container.querySelector('[data-testid="dependency-graph"]')).toBeNull();
-
-    await go('#/builder');
-    expect(container.querySelector('[data-testid="dependency-graph"]')).not.toBeNull();
-    expect(container.querySelectorAll('.graph-node').length).toBeGreaterThan(10);
-
-    await go('#/analyzer');
-    expect(container.textContent).toContain('感度分析');
-
-    await go('#/docs');
-    expect(container.textContent).toContain('モデル要約');
-
-    await go('#/catalog');
-    expect(container.textContent).toContain('GPU 推論 (A10 相当)');
+  it('creates the sample project and shows its X/Y schema', async () => {
+    await mount();
+    await click('create-sample');
+    await waitForText('部品原価モデリング');
+    await go('#/data');
+    await waitForText('part_type');
+    const schema = container.textContent ?? '';
+    for (const name of ['part_type', 'material_grade', 'tolerance_class', 'volume_cm3', 'machining_hours', 'batch_qty']) {
+      expect(schema).toContain(name);
+    }
+    expect(schema).toContain('categorical');
+    expect(schema).toContain('Y Cost (JPY)');
   });
 
-  it('switches scenario and shows the comparison drawer', async () => {
-    await mount('#/sheet');
-    const optimistic = [...container.querySelectorAll<HTMLButtonElement>('.seg button')].find(
-      (button) => button.textContent === 'Optimistic',
-    );
-    expect(optimistic).toBeDefined();
-    await act(async () => {
-      optimistic!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-    });
-    await settle(2);
-    // The formula stays visible in the cell; the computed rate below it is the
-    // scenario's override, and the row says so.
-    expect(container.querySelector<HTMLInputElement>('[data-testid="rate-CLOUD_GPU"]')?.value).toBe(
-      '= ROUND(GPU_HOUR_USD * USD_JPY, 1)',
-    );
-    expect(container.textContent).toContain('318 · 上書き');
-    // 21,092,144 is the optimistic total computed by the engine tests.
-    expect(container.textContent).toContain('21,092,144');
+  it('walks the eight acceptance steps through the UI', async () => {
+    await mount();
 
-    const compare = container.querySelector<HTMLButtonElement>('[data-testid="compare-button"]');
-    await act(async () => {
-      compare!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-    });
-    await settle(2);
-    expect(container.querySelector('[data-testid="scenario-drawer"]')).not.toBeNull();
-    expect(container.textContent).toContain('Base との差');
-  });
+    // 1–2. Sample project + schema
+    await click('create-sample');
+    await waitForText('部品原価モデリング');
 
-  it('edits a quantity inline and recalculates the total', async () => {
-    await mount('#/sheet');
-    const input = container.querySelector<HTMLInputElement>('[data-testid="qty-ENG_LABOR"]');
-    expect(input).toBeDefined();
-    expect(input!.value).toBe('12');
+    // 3. Generate 200 measured rows
+    await go('#/data');
+    await click('generate-rows');
+    await waitForText('200 行', 30_000);
 
-    await act(async () => {
-      input!.focus();
-      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
-      setter.call(input, '6');
-      input!.dispatchEvent(new Event('input', { bubbles: true }));
-      input!.blur();
-    });
-    await settle(3);
-    // 6 engineers instead of 12: labour drops 4,680,000, and ALLOC_FEE (8% of
-    // labour) drops a further 374,400 — the dependency chain does the rest.
-    expect(container.textContent).toContain('17,019,284');
-  });
+    // 4–5. Train seven algorithms and read the leaderboard
+    await go('#/arena');
+    await click('train-button');
+    await waitForText('チャンピオン更新', 60_000);
+    const text = container.textContent ?? '';
+    expect(text).toContain('今回のベンチマーク');
+    for (const id of ['linear', 'ridge', 'lasso', 'tree', 'forest', 'boosting', 'knn']) {
+      expect(byTestId(`arena-row-${id}`), `missing arena row for ${id}`).not.toBeNull();
+    }
+    expect(byTestId('arena-results')?.textContent).toContain('RMSE');
 
-  it('generates local evolution proposals in the analyzer', async () => {
-    await mount('#/analyzer');
-    const button = [...container.querySelectorAll<HTMLButtonElement>('button')].find(
-      (element) => element.textContent === '提案を生成',
-    );
-    expect(button).toBeDefined();
-    await act(async () => {
-      button!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-    });
-    await settle(3);
-    expect(container.textContent).toContain('ローカルルール');
-    expect(container.textContent).toContain('上位 3 費目の 8% 改善');
-    expect(container.textContent).toContain('人件費 が原価の');
-  });
+    // Dashboard: champion cards, leaderboard and the four charts
+    await go('#/dashboard');
+    await waitForText('Global Champion');
+    expect(byTestId('global-champion')?.textContent?.length).toBeGreaterThan(2);
+    expect(byTestId('champion-rmse')?.textContent).not.toBe('—');
+    expect(byTestId('leaderboard-row-boosting')).not.toBeNull();
+    expect(byTestId('scatter-actual-predicted')).not.toBeNull();
+    expect(byTestId('residual-plot')).not.toBeNull();
+    expect(byTestId('evolution-rmse')).not.toBeNull();
+    expect(byTestId('evolution-r2')).not.toBeNull();
+
+    // 6–7. Append 50 rows → automatic retraining + evolution row
+    await go('#/data');
+    await click('count-50');
+    await click('generate-rows');
+    await waitForText('250 行', 30_000);
+    await go('#/dashboard');
+    await waitForElement('evolution-row-2', 60_000);
+    expect(container.textContent).toContain('再学習の履歴');
+    expect(container.textContent).toContain('前回維持');
+
+    // 8. Predict a new specification
+    await go('#/predict');
+    await click('predict-submit');
+    await waitForText('推定 Cost');
+    const predicted = byTestId('predicted-value')?.textContent ?? '';
+    expect(predicted.length).toBeGreaterThan(1);
+    expect(predicted).not.toContain('—');
+    expect(byTestId('predicted-interval')?.textContent).toContain('95%');
+  }, 180_000);
 
   it('toggles the theme on the document element', async () => {
-    await mount('#/sheet');
+    await mount();
     expect(document.documentElement.dataset.theme).toBe('light');
-    const toggle = container.querySelector<HTMLButtonElement>('[data-testid="theme-toggle"]');
-    await act(async () => {
-      toggle!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-    });
+    await click('theme-toggle');
     await settle(2);
     expect(document.documentElement.dataset.theme).toBe('dark');
+  });
+
+  it('opens the connection modal from the AI studio', async () => {
+    await mount('#/insights');
+    await click('open-connection');
+    await settle(2);
+    expect(container.textContent).toContain('接続');
+    expect(byTestId('connection-button')).not.toBeNull();
   });
 });

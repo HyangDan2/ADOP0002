@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "HD2Lab Shirobanakan (白花館) — Self-evolving cost modeling platform. 100% in-browser.",
+  "description": "HD2Lab Shirobanakan (白花館) — Self-evolving auto-ML modelling platform. 100% in-browser.",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",

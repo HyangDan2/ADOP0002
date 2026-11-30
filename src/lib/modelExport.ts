@@ -14,7 +14,7 @@ import { serializeModel } from './modelSchema';
 
 /* -------------------------------- helpers ------------------------------- */
 
-function columnName(index: number): string {
+export function columnName(index: number): string {
   let value = index;
   let name = '';
   while (value >= 0) {
@@ -24,7 +24,7 @@ function columnName(index: number): string {
   return name;
 }
 
-function escapeXml(value: string): string {
+export function escapeXml(value: string): string {
   return value
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
@@ -35,7 +35,7 @@ function escapeXml(value: string): string {
     .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '');
 }
 
-type Cell = { value: string; style?: number } | { value: number; style?: number } | null;
+export type Cell = { value: string; style?: number } | { value: number; style?: number } | null;
 
 function cellXml(reference: string, cell: Cell): string {
   if (cell === null) return '';
@@ -47,7 +47,7 @@ function cellXml(reference: string, cell: Cell): string {
   return `<c r="${reference}"${style} t="inlineStr"><is><t xml:space="preserve">${escapeXml(cell.value)}</t></is></c>`;
 }
 
-interface SheetDefinition {
+export interface SheetDefinition {
   name: string;
   rows: Cell[][];
   /** 0-based column widths in Excel units. */
@@ -55,7 +55,7 @@ interface SheetDefinition {
   freezeRow?: number;
 }
 
-function sheetXml(sheet: SheetDefinition): string {
+export function sheetXml(sheet: SheetDefinition): string {
   const rows = sheet.rows
     .map((row, rowIndex) => {
       const cells = row

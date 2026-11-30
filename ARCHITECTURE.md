@@ -1,275 +1,198 @@
 # HD2Lab 白花館 — Architecture
 
-**ADOP0002 · SHIROBANAKAN (白花館)** is a self-evolving cost-modelling platform that runs entirely in the
-browser. A cost model is a plain JSON document; every number on screen is produced by one deterministic
-engine; AI is an optional, explicitly-invoked layer that can only *propose*, never compute.
+**ADOP0002 · SHIROBANAKAN (白花館)** is an auto-ML modelling platform that runs entirely in the browser.
+A *Modeling Project* declares its own schema (N independent variables X and one numeric Y); the engine
+encodes it, trains seven regression algorithms on one deterministic split, ranks them on real holdout
+and cross-validation metrics, and keeps an operational champion that is replaced only when a retrained
+candidate genuinely improves.
 
-This document describes the four layers, the data model, the calculation pipeline, the persistence and
-export formats, the AI boundary, and where Phase 2 will attach.
+This document describes the layers, the data model, the training and leakage guarantees, the retraining
+policy, the AI boundary, persistence/export, and the test surface. The former BOM cost studios are
+preserved for reference and described at the end.
 
 ---
 
 ## 1. Principles
 
-1. **Deterministic core.** The sheet, the graph, the comparison drawer and every export read the same
-   `ModelEvaluation`. There is no second path where a number could come from somewhere else.
-2. **No `eval`.** Formulas are parsed by a hand-written recursive-descent parser into an AST and
-   interpreted by `src/engine/cost/evaluator.ts`. A formula cannot reach the DOM, the network or the
-   global object.
-3. **Offline first.** The app works with no network, no account and no key. AI is BYOK, browser-direct,
-   off by default, and never required to save, export or reopen a model.
-4. **Everything is the document.** Categories, line items, constants, scenarios and the commercial
-   frame live in one `CostModel`, so export → import → restore is lossless.
-5. **Honest reporting.** An unparsable formula, a cycle or an unknown reference is reported on the row,
-   in the banner and in the diagnostics tab — never silently replaced by a plausible number.
+1. **Real models, real metrics.** Every score comes from predictions the engine actually produced on rows
+   that were excluded from the fit. There is no synthetic leaderboard, no hard-coded accuracy.
+2. **One split for everyone.** A seeded shuffle defines the holdout and the k folds once per run; every
+   algorithm is fitted and measured on those exact rows, so the comparison is apples to apples.
+3. **No leakage by construction.** `fitEncoder` receives only the rows a given fit is allowed to see —
+   the holdout fit gets the training rows, and each fold fit gets that fold's training rows.
+4. **Offline first.** No network, account, or key is needed. AI is BYOK, browser-direct, off by default.
+5. **Honest reporting.** A failed model is reported as failed; a degraded retraining round keeps the
+   previous champion and says so; stored summaries never pretend a model is still loaded.
 
 ---
 
 ## 2. Layer map
 
 ```
-┌──────────────────────────────────────────────────────────────────────────┐
-│  UI Layer (React 19)                                                     │
-│  白妙 #/sheet   花菱 #/builder   千草 #/analyzer   白羽 #/docs   花暦 #/catalog │
-│  top bar · model bar · scenario bar · summary · table · drawers · modals  │
-├──────────────────────────────────────────────────────────────────────────┤
-│  Cost Engine Layer (pure TypeScript, no React, no DOM)                   │
-│  evaluator.ts  (parser + AST evaluator + references)                     │
-│  dag.ts        (dependency graph, topological order, cycle path)          │
-│  engine.ts     (model evaluation, scenario overrides, comparison matrix)  │
-│  model.ts      (factories, duplication, ordering helpers)                 │
-│  samples.ts    (two sample models + sample unit-rate catalog)             │
-├──────────────────────────────────────────────────────────────────────────┤
-│  AI Evolution Layer                                                      │
-│  adapters/aiAdapter.ts                                                   │
-│   · local-rules  — deterministic proposals from the evaluation            │
-│   · ai           — BYOK OpenAI / Anthropic / Gemini / custom, opt-in      │
-│  components/ConnectionSettingsModal.tsx                                  │
-├──────────────────────────────────────────────────────────────────────────┤
-│  Storage & Export Layer                                                  │
-│  lib/modelStore.ts   (IndexedDB → localStorage → memory)                 │
-│  lib/modelSchema.ts  (validation, normalisation, JSON document)          │
-│  lib/modelExport.ts  (JSON · CSV · .xlsx via jszip)                      │
-│  state/ModelProvider.tsx (autosave, switching, snapshots, import)        │
-└──────────────────────────────────────────────────────────────────────────┘
+┌───────────────────────────────────────────────────────────────────────────┐
+│ UI (React 19)                                                             │
+│  ダッシュボード #/dashboard  プロジェクト・データ #/data                     │
+│  学習・リーダーボード #/arena  予測 #/predict  分析・出力 #/insights          │
+│  top bar · theme · connection modal · panels · SVG charts                  │
+├───────────────────────────────────────────────────────────────────────────┤
+│ ML engine (pure TypeScript — no React, no DOM, no network)                 │
+│  sample.ts     20 種 × 5 仕様の検証データと真の原価プロセス                   │
+│  schema.ts     project/row validation, CSV mapping, coercion               │
+│  preprocess.ts one-hot / ordinal / z-score encoder (fit on train only)     │
+│  split.ts      seeded holdout + k-fold partitions                          │
+│  models/       linear (OLS, Ridge, Lasso), tree, forest, boosting, knn     │
+│  metrics.ts    MAE · RMSE · R² · CV mean/std                              │
+│  trainer.ts    prepare → trainAlgorithm → finalizeRun (one split)          │
+│  retrain.ts    promotion rule + evolution entry                            │
+│  insight.ts    deterministic analysis of the run's own numbers             │
+├───────────────────────────────────────────────────────────────────────────┤
+│ AI gateway (optional)                                                     │
+│  adapters/aiAdapter.ts  provider transport (shared with the legacy panel)  │
+│  adapters/mlAi.ts       ML prompt + JSON parsing + local fallback          │
+├───────────────────────────────────────────────────────────────────────────┤
+│ Storage & export                                                          │
+│  lib/mlStore.ts   IndexedDB → localStorage → memory (separate DB)          │
+│  lib/mlExport.ts  JSON · CSV · multi-sheet XLSX (reuses the OOXML writer)  │
+│  state/MlProvider.tsx  project, run, evolution, snapshots, training state  │
+└───────────────────────────────────────────────────────────────────────────┘
 ```
 
-The engine never imports React. The UI never computes a number itself. That separation is what makes
-the unit tests (98 of them) able to cover every calculation without rendering anything.
+The engine imports nothing from React. The UI never computes a metric itself — `formatMetric` only
+formats values the run contains.
 
 ---
 
-## 3. Domain model (`src/engine/cost/types.ts`)
+## 3. Data model (`src/engine/ml/types.ts`)
 
 | Type | Role |
 | --- | --- |
-| `CostModel` | The whole document: currency, categories, items, constants, scenarios, `economics`, timestamps. `schemaVersion: 1`. |
-| `CostCategory` | A group of rows with a `kind` (labor / cloud / hardware / license / logistics / material / overhead / other) and a colour used by the sheet, graph and exports. |
-| `CostLineItem` | `code`, `name`, `unit`, `quantity`, `unitCost`, optional `formula` and `benchmarkId`, `notes`. |
-| `ModelConstant` | A named input (`HEADCOUNT`, `USD_JPY`, …) addressable from formulas. |
-| `ModelEconomics` | Output volume + unit name, target unit price, target margin rate → target unit cost. |
-| `Scenario` / `ScenarioOverride` | A named what-if that overrides a quantity, a unit cost or a constant. |
-| `FormulaAST` (`FormulaNode`) | `number` · `reference` (+ `amount`/`rate`/`qty` member) · `unary` · `binary` · `call`. |
-| `DependencyGraph` | Nodes with depth, edges, topological `order`, `levels`, optional `cycle` path, `missing` names, `unparsed` item ids. |
-| `ModelEvaluation` | Per-item results, category subtotals, grand total, cost per output, margin frame, issues, elapsed time. |
-| `EvaluationIssue` | `severity`, `code`, message, and the item/column it belongs to. |
-| `BenchmarkDatum` | A reference rate with min/typical/max, source and capture date. |
-| `EvolutionProposal` | A proposal with kind, detail, target, estimated impact, confidence, evidence, origin. |
-| `AuditTrailEntry` | Reserved for the Phase 2 audit log. |
-| `ModelSnapshot` | A stored document plus its label, time and total. |
-
-### Units
-
-* Amount = `quantity × unitCost` (rounded to 6 decimals).
-* A formula **computes the unit cost**, not the amount. `ALLOC_FEE = (ENG_LABOR + SUPPORT_LABOR) * 0.08`
-  therefore reads two *amounts* and produces a *rate* of 915,200 applied to quantity 1.
-* Currency: JPY shows no decimals, USD/EUR two. Rates keep up to two decimals (four below 1).
-* `¥` and `,` are accepted while typing; full-width digits are normalised.
+| `MlProject` | The document: schema version, name, domain, `features[]`, `target`, `seed`, measured `rows[]`. |
+| `FeatureSpec` | One X: `id`, `name`, `type` (`numeric`/`categorical`), `unit`, numeric `min`/`max` or categorical `categories[]`. |
+| `TargetSpec` | Y name and unit (single numeric output in v1). |
+| `DataRow` | Raw values keyed by feature id, measured `y`, `source` (`sample`/`virtual`/`manual`/`csv`), timestamp, ingestion `batch`. |
+| `TrainingRun` | Results of one benchmark: split, per-algorithm results, champion, family champions, holdout truth, warnings, and in-memory fitted champions. |
+| `AlgorithmResult` | Test + CV metrics, fit time, params, encoding, importance, coefficients, holdout predictions, status/error. |
+| `FittedChampion` | The fitted encoder + model, holdout residual sd, training rows and time (memory only). |
+| `EvolutionEntry` | One retraining: round, rows, decision, candidate/previous/champion metrics, delta, reason. |
+| `RunSummary` | The persisted projection of a run (no model objects). |
+| `Snapshot` | Project + evolution + summary saved by hand. |
+| `MlInsight` | A finding with kind, detail, evidence, confidence and origin (`local-ml`/`ai`). |
 
 ---
 
-## 4. Formula language
+## 4. Training pipeline
 
-Grammar (lowest → highest precedence):
+### 4.1 Encoding (`preprocess.ts`)
+
+- numeric → `(x − mean) / sd`, with `mean`/`sd` taken from the rows passed to `fitEncoder`.
+- categorical → one-hot with the first declared level dropped as the reference (avoids a singular
+  intercept column). An ordinal code encoding is available for callers that want it.
+- Unknown levels encode to the reference / zero rather than throwing; invalid project documents are
+  rejected earlier by `validateProject`.
+
+### 4.2 Split (`split.ts`)
+
+- `splitIndices(n, {seed, holdout, folds})`: one Mulberry32 shuffle decides the holdout, a derived
+  shuffle deals the training rows into k folds. Test count is clamped so training never starves.
+- `foldPartitions` keeps every training row and never produces an empty fold.
+
+### 4.3 Fit and evaluation (`trainer.ts`)
 
 ```
-comparison     := additive (('>' | '<' | '>=' | '<=' | '==' | '!=') additive)*
-additive       := multiplicative (('+' | '-') multiplicative)*
-multiplicative := unary (('*' | '/') unary)*
-unary          := ('-' | '+') unary | power
-power          := primary ('^' unary)?
-primary        := number | ident ('.' member)? | call | '(' comparison ')'
-member         := amount | rate | qty   (aliases: total, unitCost/price, quantity)
+prepareBenchmark(project, options)      → split + train/test rows + actual Y
+trainAlgorithm(project, prepared, id)   → holdout fit, holdout prediction, k-fold CV
+finalizeRun(project, prepared, results) → ranking, champion, family champions, warnings
 ```
 
-* `-2^2` is −4 and `2^-3` is 0.125.
-* `==` compares with a 1e-9 relative tolerance so `0.1 + 0.2 == 0.3` is true.
-* Functions: `SUM`, `AVG`, `MIN`, `MAX` (variadic), `ROUND(x[,digits])`, `CEIL`, `FLOOR`, `ABS`,
-  `IF(cond,a,b)`, `CLAMP(x,min,max)`, `POW(a,b)`, `SQRT(x)`, `LOOKUP(key,k1,v1,…,default?)`.
-* `IF` evaluates only the branch it selects, so `IF(qty == 0, 0, amount/qty)` is safe.
-* Errors carry a code — `syntax`, `unknown_reference`, `unknown_function`, `arity`,
-  `division_by_zero`, `numeric_domain`, `not_finite` — and a character position where one exists.
+`runBenchmark` composes the three synchronously. The UI drives the same steps one algorithm per turn,
+which is what makes the progress bar reflect real per-model completion. Every fold re-fits the encoder
+on that fold's training rows only.
+
+### 4.4 Metrics (`metrics.ts`)
+
+MAE, RMSE and R² are computed from the stored prediction arrays (the tests recompute them from
+`testPredictions` and compare). CV aggregates as mean ± sample standard deviation over folds.
+
+### 4.5 Champion
+
+Global champion = lowest holdout RMSE, tie-broken by CV RMSE. Family champions (linear / tree /
+ensemble / instance) are the best result of each `ALGORITHM_FAMILY` group.
 
 ---
 
-## 5. Evaluation pipeline
+## 5. Continuous retraining (`retrain.ts`)
 
 ```
-CostModel + scenarioId
-        │
-        ├─ resolveScenario()            base is the anchor when the id is unknown
-        ├─ buildOverrideMaps()          item id/code + constant key → value
-        ├─ analyzeDependencies()        Kahn topological sort, levels, cycle path
-        │
-        ├─ for each item in topological order
-        │     quantity  ← override ?? base
-        │     unitCost  ← rate override ?? formula(resolver) ?? base
-        │     amount    ← round6(quantity × unitCost)
-        │     errors    → issues (row + banner + diagnostics)
-        │
-        ├─ category subtotals, grand total, shares
-        └─ margin frame: revenue, profit, target unit cost, variance, on-target
+new rows persisted
+  → runBenchmark on the unified split
+  → best candidate = lowest holdout RMSE
+  → previous champion re-scored on this round's holdout (same rows as the candidate)
+  → decidePromotion
+      candidate missing                    → FAILED            (incumbent stays)
+      candidate < incumbent × (1 − 0.0005) → PROMOTED
+      otherwise                            → RETAINED_PREVIOUS
+  → EvolutionEntry(PROMOTED | RETAINED_PREVIOUS | FAILED)
+  → run.operational points at the model actually in service
 ```
 
-**Scenario precedence:** a scenario's *unit-cost override* wins even over a formula, because the point
-of "what if this rate changed?" is to replace the computed rate. The cell keeps showing the formula and
-prints the overridden rate beneath it with `上書き`. A *quantity* override feeds every formula that
-reads that row, and a *constant* override feeds every formula that reads the constant — so an exchange
-rate change flows into every USD-priced line in one edit.
-
-**Cycles:** `analyzeDependencies` never throws; it reports the cycle path (e.g. `A → B → A`) and the
-engine marks those rows with an error and 0 while the rest of the sheet keeps calculating. A row that
-reads a broken row gets a `dependency_error` warning naming the source.
-
-**Cost:** an 18-row model with 5 formulas evaluates in well under a millisecond in the browser, so the
-sheet can re-evaluate on every keystroke without a debounce.
+- The incumbent is re-scored with its *own* encoder and model, never with the new round's fitted objects.
+- A stored summary carries an RMSE from a different holdout; it is used as a baseline only when the
+  incumbent's model is still in memory. After a reload the next round simply adopts its best model.
+- When retained, the incumbent's fitted object is kept on the run (`champions[championId]`) so the
+  Predict studio keeps working.
 
 ---
 
-## 6. UI layer
+## 6. AI boundary (`adapters/mlAi.ts`)
 
-* **Routing.** Hash routes (`#/sheet`, `#/builder`, `#/analyzer`, `#/docs`, `#/catalog`) parsed by
-  `adapters/registry.ts`; `#/builder/<itemId>` deep-links into the graph.
-* **State.** `state/ModelProvider.tsx` owns the active model, the selected scenario, the derived
-  `evaluation` and `graph`, the autosave queue, the snapshot list and the toast. Tools read it through
-  `useModel()`; none of them own a copy of the model.
-* **Autosave.** Edits replace the model, mark `dirty`, and schedule a save 450 ms later; `visibilitychange`
-  and `pagehide` flush immediately. The status bar shows the real save state, not a decoration.
-* **Sheet (白妙).** A CSS-grid table: code · name (+note subtitle) · unit · quantity · rate/formula ·
-  amount · actions. Category header rows carry a colour dot, editable name, item count, subtotal, share
-  and reorder/delete controls. A row expands into a detail panel with the formula editor, its live
-  syntax check, notes, upstream/downstream chips and per-row diagnostics. Below 760 px each row becomes
-  a labelled card, so the same table is usable on a phone.
-* **Builder (花菱).** Layered SVG graph (depth = topological level). Clicking a node highlights its
-  ancestors in jade and descendants in amber, dims the rest, and loads it into the formula builder:
-  function palette, constant/item chips, caret-aware insertion, live validation and preview, one-click
-  apply. Pan by dragging the background, zoom with the wheel or the controls, `全体` to fit.
-* **Theming.** `data-theme="light" | "dark"` on `<html>` with a palette swapped in one paint
-  (`data-theme-switch="instant"` disables transitions for that frame so labels never flash).
-  **白磁** (alabaster/chalk/jade) and **墨影** (ink/sage) are both first-class.
-* **Type.** Mincho (serif) for studio names and headline totals, Inter/system sans for UI, mono for
-  codes, formulas and money.
+- The prompt contains the numeric summary only: schema, split, leaderboard, champion metrics,
+  importance, residual diagnostics and the last retraining entries. Measured rows never leave the tab.
+- Transport is the same hardened `completeText` used by the legacy cost panel: https only (loopback
+  http allowed), redirects refused, 45 s timeout, key kept in tab memory.
+- Any failure falls back to `analyzeMlRun` (deterministic findings from the run itself) and the panel
+  shows the reason next to the result. An AI result is never presented as local, nor the reverse.
 
 ---
 
-## 7. AI Evolution Layer
+## 7. Persistence and export
 
-```
-propose(request, settings, key)
-   │
-   ├─ settings.provider === 'local'  or  !settings.enabled
-   │        → local-rules proposals (offline, deterministic)
-   │
-   └─ otherwise → POST to the user's endpoint
-            ├─ success → proposals parsed from JSON (validated, capped at 6)
-            └─ failure → local-rules + fallbackReason shown in the UI
-```
-
-**Local rules** (fixed order, same input → same output):
-
-| Rule | Trigger | Output |
-| --- | --- | --- |
-| R1 cost-reduction | total above target cost | top-3 rows, 8% each, quantified saving vs the gap |
-| R2 structure | one category ≥ 35% of cost | concentration risk with the exact 10% sensitivity |
-| R3 catalog | a row linked to a catalog entry is above that entry's max | gap to the typical rate × quantity |
-| R4 formula | any error issue | the broken row and what it affects |
-
-**Transport.** `endpointFor()` builds the provider URL; `validateBaseUrl()` accepts `https` and a
-loopback `http` gateway only; `redirect: 'error'` prevents a credential from being replayed to another
-origin; a 45 s timeout aborts the call. Anthropic uses `x-api-key` + `anthropic-version`, Gemini uses
-`x-goog-api-key` (never a query parameter), OpenAI/custom use `Authorization: Bearer`.
-
-**Key handling.** The API key lives in a module-level variable in `aiAdapter.ts` — this tab's memory.
-It is never written to storage, never included in an export, never logged; the settings modal says so
-where the field is, masks it, allows one reveal, and offers a clear button. `testConnection()` sends a
-16-token ping with no model data.
-
-**Consent.** The AI proposal button is a user action; nothing is sent on load, on edit or on save.
+- `lib/mlStore.ts` uses its own IndexedDB database (`adop0002.ml`) with the same
+  IndexedDB → localStorage → memory fallback as the cost sheet.
+- Stored: the project document (schema + rows + seed), the latest `RunSummary`, the evolution log, and
+  snapshots. Not stored: fitted models — they are cheap to retrain and a stale serialized tree would be
+  a trap. The UI states that prediction requires retraining after a reload.
+- `lib/mlExport.ts` writes JSON, CSV (leaderboard, dataset) and a three-sheet XLSX through the existing
+  OOXML writer (`sheetXml` + styles exported from `modelExport.ts`).
 
 ---
 
-## 8. Storage & export
+## 8. Test surface (149 tests)
 
-`modelStore` resolves one driver at start:
-
-1. **IndexedDB** (`adop0002`, stores `models` / `snapshots` / `meta`, out-of-line keys).
-2. **localStorage** (`adop0002.v1.<store>`, one JSON object per store) when IndexedDB is missing,
-   blocked or slow to open (2 s guard — private modes can leave `open` pending forever).
-3. **memory** (this tab only) when storage is fully blocked; the status bar always names the driver in
-   use, so nobody believes a model was saved when it was not.
-
-On first visit `ensureSeed()` writes the two sample models. `validateModel()` runs on every read, so a
-hand-edited or older record is repaired (missing ids, unknown categories, missing scenarios) or
-rejected with reasons — never rendered as `NaN`.
-
-**Snapshots** keep up to 12 full documents per model, including automatic ones before an import or a
-restore. Restoring validates the stored document and captures the present state first, so a restore is
-itself reversible.
-
-**Exports**
-
-| Format | Contents |
+| File | Focus |
 | --- | --- |
-| JSON | `{kind, version, exportedAt, model}` — re-importable, validated on the way in |
-| CSV | UTF-8 with BOM, header block + rows + category subtotals + grand total |
-| .xlsx | OOXML written by hand through `jszip`: `原価シート` (frozen header, real numeric cells, percent cells) and `シナリオ比較`. No formulas — the file carries the values the screen shows, which is what an audit needs. |
+| `tests/ml/metrics.test.ts` | MAE/RMSE/R² by definition, CV mean/std, empty input |
+| `tests/ml/preprocess.test.ts` | train-only statistics, unseen validation rows, reference level, ordinal, split determinism and fold completeness |
+| `tests/ml/algorithms.test.ts` | OLS coefficient recovery, Ridge shrinkage/collinearity, Lasso zeroing, CART thresholds, forest/boosting non-linearity, KNN smoothness |
+| `tests/ml/trainer.test.ts` | seven models on one split, recomputed metrics, CV folds, encoder leakage check, reproducibility, importance, data shortage |
+| `tests/ml/retrain.test.ts` | promotion rule (promote/retain/fail/margin), first round, append+retrain, retention on thin data, failure retention, sample DGP coverage |
+| `tests/ml/uat-gate1.test.ts` | the eight acceptance steps end to end (engine) + data-volume effect |
+| `tests/app.test.ts` | DOM smoke test of the eight steps through the real UI, theme, connection modal |
+| `tests/engine/*` | 93 preserved tests for the legacy cost engine, parser, DAG, export and AI adapter |
+
+56 tests cover the ML platform; 93 cover the preserved cost engine.
 
 ---
 
-## 9. Security & privacy
+## 9. Legacy BOM studios (preserved, not routed)
 
-* CSP meta tag injected at build time (`src/lib/cspPolicy.ts`) — `script-src 'self'`, no inline script,
-  `frame-src 'none'`, `form-action 'none'`, `object-src 'none'`. `connect-src` allows `https:` because
-  the AI gateway host is chosen by the user at run time, and is narrowed in code (https-only, exact
-  origin, no redirects).
-* No analytics, no telemetry, no font or script CDN. React and JSZip are bundled.
-* Model data stays in the browser's storage; the only way out is an export the user triggers, or a
-  prompt the user sends from the AI panel.
+The Phase 1 scope correction moved the product to the ML platform. These remain in the repository for
+reference and reuse but are absent from `TOOLS` in `src/adapters/registry.ts`, so no navigation path
+exposes them:
 
----
+- `src/engine/cost/` — model types, formula parser/evaluator, dependency graph, evaluation engine, samples.
+- `src/tools/sheet|builder|analyzer|docs|catalog/` — the former studios.
+- `src/state/ModelProvider.tsx`, `src/lib/modelStore.ts`, `src/lib/modelSchema.ts`, `src/lib/modelExport.ts`.
+- `tests/engine/` — 93 passing tests over that engine.
 
-## 10. Testing
-
-| Suite | What it covers |
-| --- | --- |
-| `tests/engine/evaluator.test.ts` | precedence, `^` associativity, members, functions, lazy `IF`, LOOKUP, error codes/positions, reference extraction, IME normalisation |
-| `tests/engine/dag.test.ts` | edges, levels, depth, Kahn order, cycles (2-node, self, 3-node), missing refs, unparsed formulas, ancestors/descendants |
-| `tests/engine/engine.test.ts` | both sample totals (22,073,684 / 59,030,880), category sums, margin math, dependency propagation, scenario overrides (rate over formula, constants, quantity), cycles/unknown refs/div-by-zero, duplicate codes, empty model |
-| `tests/engine/export.test.ts` | JSON round trip, validation + repair, CSV quoting/BOM, OOXML parts, XML escaping, real zip round trip |
-| `tests/engine/aiAdapter.test.ts` | rule determinism and quantification, URL policy, settings bounds, endpoints, prompt content, AI JSON parsing, fallbacks |
-| `tests/app.test.ts` | mounts the real app: sample load, all five studios, scenario switch + comparison drawer, an inline edit that propagates through a formula, theme toggle |
-
-Run: `npm test` (Vitest 3 + happy-dom), `npx tsc --noEmit`, `npm run build`.
-
----
-
-## 11. Phase 2 attachment points
-
-| Feature | Where it lands |
-| --- | --- |
-| Sensitivity / tornado | `engine.ts` already exposes per-item `share` and `depth`; add a perturbation runner next to `compareScenarios` |
-| Monte Carlo | a sampler over `constants` + item rates, feeding `evaluateModel` N times; the `ScenarioOverride` shape is the input |
-| Benchmark sync | replace `SAMPLE_CATALOG` with a store; `benchmarkId` on a row is already the link |
-| Audit log | `AuditTrailEntry` exists; append from `ModelProvider.update()` and render in 白羽 |
-| Snapshot diff | both documents validate independently; diff `items` by id and formula text |
-| AI evolution loop | `EvolutionProposal` already carries kind, impact, confidence and evidence; apply = a single `update()` |
+`modelExport.ts` is the only shared module the new code depends on (its OOXML sheet writer is re-used);
+everything it did for the cost studios still works and is still tested.
