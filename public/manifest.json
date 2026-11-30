@@ -1,0 +1,14 @@
+{
+  "name": "HD2Lab 白花館（Shirobanakan）",
+  "short_name": "白花館",
+  "description": "自己進化型原価モデリングプラットフォーム — 原価シート・数式ビルダー・依存グラフ・シナリオ比較。",
+  "lang": "ja",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f4f3ec",
+  "theme_color": "#2f6b4f",
+  "icons": [
+    { "src": "./favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}
