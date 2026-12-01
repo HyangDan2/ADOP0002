@@ -302,5 +302,5 @@ describe('VIS-06 what-if primitives', () => {
     const second = retrainProject(grown, { previous: first.run });
     expect(second.entry.round).toBe(2);
     expect(second.entry.rows).toBe(grown.rows.length);
-  });
+  }, 120_000);
 });

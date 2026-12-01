@@ -45,5 +45,8 @@ export default defineConfig({
     environment: 'happy-dom',
     include: ['tests/**/*.test.ts'],
     exclude: ['tests/e2e/**', 'node_modules/**'],
+    // The engine tests fit seven real models twice (two retraining rounds); the
+    // default 5 s is enough on a fast laptop and not on a shared CI runner.
+    testTimeout: 60_000,
   },
 });
