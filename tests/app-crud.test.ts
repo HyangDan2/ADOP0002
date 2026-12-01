@@ -387,6 +387,18 @@ describe('UAT Gate 6 — snapshots', () => {
     expect(byTestId('snapshot-rows')?.textContent).toContain('UAT 基準');
     expect(byTestId('snapshot-integrity')?.textContent).toContain('一致');
 
+    // Restoring puts the saved dataset back (the snapshot holds 0 rows).
+    await go('#/dataset');
+    await click('generate-rows');
+    await waitForText('200 行', 40_000);
+    await go('#/snapshots');
+    await click('restore-snapshot');
+    await waitForElement('confirm-dialog');
+    await click('confirm-accept');
+    await waitForText('スナップショットを復元しました', 30_000);
+    await settle(3);
+    expect(byTestId('active-project')?.textContent).toContain('0 行');
+
     await click('rename-snapshot');
     await waitForElement('snapshot-rename-drawer');
     await setInput('snapshot-name', 'UAT 基準 v2');
