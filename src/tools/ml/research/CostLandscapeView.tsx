@@ -259,11 +259,9 @@ export function CostLandscapeView() {
                 {spec.type === 'numeric' ? (
                   <>
                     <input
-                      type="number"
+                      type="text"
+                      inputMode="decimal"
                       value={overrides[spec.id] !== undefined ? String(overrides[spec.id]) : String(fixed[spec.id] ?? '')}
-                      step="any"
-                      min={spec.min}
-                      max={spec.max}
                       onChange={(event) =>
                         setOverrides((current) => ({ ...current, [spec.id]: event.target.value }))
                       }
