@@ -4,7 +4,7 @@ import { Badge, EmptyHint } from '../../../components/ui';
 import { LineChart, ResidualPlot, ScatterPlot } from '../charts';
 import { FamilyBadge, Panel, formatMetric, formatSigned } from '../shared';
 import { ALGORITHM_META, FAMILY_LABEL, type AlgorithmResult, type Family } from '../../../engine/ml/types';
-import { residualDiagnostics } from '../../../engine/ml/insight';
+import { championComparison, residualDiagnostics } from '../../../engine/ml/insight';
 
 type SortKey = 'rmse' | 'mae' | 'r2' | 'cv' | 'time';
 
@@ -44,7 +44,10 @@ export function OverviewView() {
 
   const diagnostics = useMemo(() => (run ? residualDiagnostics(run) : null), [run]);
   const operational = run?.operational ?? null;
-  const champion = run?.championId ? run?.results.find((result) => result.id === run.championId) ?? null : null;
+  // The card shows the model in service; the leaderboard ranks models retrained
+  // this round. When a round keeps the previous champion the same algorithm
+  // appears in both with two different scores, so both places name their scope.
+  const comparison = useMemo(() => (run ? championComparison(run) : null), [run]);
 
   const evolutionSeries = useMemo(() => {
     const entries = [...evolution].sort((a, b) => a.round - b.round);
@@ -65,7 +68,7 @@ export function OverviewView() {
       <section className="ml-champion-grid" data-testid="champion-cards">
         <div className="ml-champion-main">
           <span className="ml-eyebrow">
-            Global Champion {operational?.retained ? '· 前回維持' : `· 第 ${run.round} 回`}
+            Global Champion · 運用モデル {operational?.retained ? '· 前回維持' : `· 第 ${run.round} 回`}
           </span>
           <h2 data-testid="global-champion">{operational?.label ?? '—'}</h2>
           <div className="ml-champion-metrics">
@@ -111,7 +114,9 @@ export function OverviewView() {
 
       <Panel
         title="アルゴリズム・リーダーボード"
-        subtitle="すべてのモデルは同一の分割・同一の CV フォールドで評価されています。"
+        subtitle={
+          'すべてのモデルは同一の分割・同一の CV フォールドで評価されています。ここに並ぶのは今回の学習で再トレーニングした候補のスコアです（上段の運用チャンピオンは前回モデルを今回の holdout で再採点した値）。'
+        }
         actions={
           <div className="seg" role="group" aria-label="並び替え">
             {(
@@ -154,7 +159,9 @@ export function OverviewView() {
                   <td className="num">{result.status === 'ok' ? index + 1 : '—'}</td>
                   <td>
                     <b>{result.label}</b>
-                    {result.id === run.championId ? <span className="ml-crown">チャンピオン</span> : null}
+                    {result.id === run.championId ? (
+                      <span className="ml-crown">{operational?.retained ? 'チャンピオン（今回の再学習版）' : 'チャンピオン'}</span>
+                    ) : null}
                   </td>
                   <td>
                     <FamilyBadge family={result.family} />
@@ -275,10 +282,24 @@ export function OverviewView() {
         </div>
       </Panel>
 
-      {champion ? (
-        <p className="ml-foot-note">
-          チャンピオンの評価: RMSE {formatMetric(champion.test.rmse)} · MAE {formatMetric(champion.test.mae)} · R²{' '}
-          {formatMetric(champion.test.r2, 3)} · {champion.cv.folds.length} 分割 CV。リーダーボードは Test RMSE 昇順、同値なら CV RMSE で順位を決めています。
+      {comparison?.operational ? (
+        <p className="ml-foot-note" data-testid="champion-foot-note">
+          運用チャンピオン（前回モデルを今回の holdout で再採点）: {comparison.operational.label} · RMSE{' '}
+          {formatMetric(comparison.operational.test?.rmse ?? null)} · MAE {formatMetric(comparison.operational.test?.mae ?? null)} · R²{' '}
+          {formatMetric(comparison.operational.test?.r2 ?? null, 3)}
+          {comparison.operational.cvRmse !== null ? ` · CV RMSE ${formatMetric(comparison.operational.cvRmse)}` : ''}。{' '}
+          {comparison.operational.retained && comparison.candidate
+            ? `今回の最良候補は ${comparison.candidate.label}（RMSE ${formatMetric(comparison.candidate.rmse)}）でしたが、同一 holdout で運用チャンピオンを上回らなかったため前回モデルを維持しています。`
+            : ''}
+          {comparison.diverges && comparison.retrainedChampion
+            ? `リーダーボードの ${comparison.retrainedChampion.label}（RMSE ${formatMetric(comparison.retrainedChampion.test.rmse)}）は今回再学習したモデルの値で、運用モデルの値とは別です。`
+            : ''}{' '}
+          リーダーボードは Test RMSE 昇順、同値なら CV RMSE で順位を決めています。
+        </p>
+      ) : comparison?.candidate ? (
+        <p className="ml-foot-note" data-testid="champion-foot-note">
+          今回の最良候補 {comparison.candidate.label}: RMSE {formatMetric(comparison.candidate.rmse)} · R²{' '}
+          {formatMetric(comparison.candidate.r2, 3)}。リーダーボードは Test RMSE 昇順で並んでいます。
         </p>
       ) : null}
     </>

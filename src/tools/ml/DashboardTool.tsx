@@ -32,7 +32,7 @@ const TABS: Array<{ id: ResearchTab; no: string; jp: string; label: string; hint
  * log) — nothing here is illustrative.
  */
 export function DashboardTool() {
-  const { project, run, training, train, createSampleProject } = useMl();
+  const { project, projects, run, training, train, createSampleProject } = useMl();
   const [tab, setTab] = useState<ResearchTab>('overview');
 
   if (!project) {
@@ -44,6 +44,9 @@ export function DashboardTool() {
   }
 
   const hasRun = Boolean(run && run.operational);
+  // The boot seed already installs one sample project; the step must not offer
+  // to create a second identical one.
+  const sampleProject = projects.find((entry) => entry.domain === 'parts-cost') ?? null;
 
   return (
     <div className="tool-body ml-dashboard">
@@ -77,9 +80,13 @@ export function DashboardTool() {
               <span className="ml-step-no">1</span>
               <div>
                 <b>サンプルプロジェクト</b>
-                <p>部品原価モデリング（20 種 × 5 仕様）。X 6 変数・Y = Cost。</p>
+                <p>
+                  {sampleProject
+                    ? `${sampleProject.name}${sampleProject.rows > 0 ? `（${sampleProject.rows} 行）` : '（スキーマのみ・実測行なし）'} が既にあります。新しく作らずにこのプロジェクトを使います。`
+                    : '部品原価モデリング（20 種 × 5 仕様）。X 6 変数・Y = Cost。'}
+                </p>
                 <button type="button" className="btn" onClick={() => void createSampleProject()} data-testid="create-sample">
-                  サンプルを作成
+                  {sampleProject ? '既存のサンプルを開く' : 'サンプルを作成'}
                 </button>
               </div>
             </div>

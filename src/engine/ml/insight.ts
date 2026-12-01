@@ -9,7 +9,7 @@
  */
 
 import { mean, stdDev } from './metrics';
-import type { EvolutionEntry, FeatureWeight, MlProject, TrainingRun } from './types';
+import type { AlgorithmId, AlgorithmResult, EvolutionEntry, FeatureWeight, Metrics, MlProject, TrainingRun } from './types';
 import { FAMILY_LABEL } from './types';
 
 export type InsightKind = 'champion' | 'residual' | 'features' | 'retraining' | 'data' | 'family';
@@ -35,7 +35,12 @@ function uniqueBy<T>(items: T[], key: (item: T) => string): T[] {
 }
 
 function formatMoney(value: number, unit: string): string {
+  if (!Number.isFinite(value)) return '—';
   return `${new Intl.NumberFormat('ja-JP', { maximumFractionDigits: 0 }).format(value)} ${unit}`.trim();
+}
+
+function formatR2(value: number | null): string {
+  return value !== null && Number.isFinite(value) ? value.toFixed(3) : '—';
 }
 
 function topFeatures(features: FeatureWeight[], count = 4): FeatureWeight[] {
@@ -68,8 +73,17 @@ export interface ResidualDiagnostics {
   meanResidual: number;
   sdResidual: number;
   heteroCorrelation: number;
+  /** Residuals beyond `sigmaThreshold` × sd, counted over every holdout row. */
+  outlierCount2sd: number;
+  sigmaThreshold: number;
+  /**
+   * The largest residuals, largest first — evidence only. Never count these:
+   * the list is truncated, so a count taken from it caps out at its length.
+   */
   outliers: Array<{ index: number; predicted: number; actual: number; residual: number }>;
 }
+
+export const OUTLIER_SIGMA = 2;
 
 export function residualDiagnostics(run: TrainingRun): ResidualDiagnostics | null {
   const operational = run.operational;
@@ -77,6 +91,9 @@ export function residualDiagnostics(run: TrainingRun): ResidualDiagnostics | nul
   const predictions = operational.predictions;
   const residuals = run.actual.map((value, index) => value - predictions[index]);
   const sd = stdDev(residuals);
+  // Count on the full residual vector, exactly as VIS-05 does, so the insight
+  // sentence and the diagnostics tile can never disagree.
+  const outlierCount2sd = residuals.filter((value) => Math.abs(value) > sd * OUTLIER_SIGMA).length;
   const outliers = residuals
     .map((residual, index) => ({
       index,
@@ -94,7 +111,65 @@ export function residualDiagnostics(run: TrainingRun): ResidualDiagnostics | nul
     meanResidual: mean(residuals),
     sdResidual: sd,
     heteroCorrelation: correlation(predictions, residuals.map((value) => Math.abs(value))),
+    outlierCount2sd,
+    sigmaThreshold: OUTLIER_SIGMA,
     outliers,
+  };
+}
+
+/**
+ * The model in service and this round's best candidate, kept apart.
+ *
+ * `run.operational` is the model actually in use, re-scored on the current
+ * holdout; `run.results` are models retrained this round. When a round retains
+ * the previous champion the same algorithm appears in both with two different
+ * scores, and every screen has to say which one it is showing.
+ */
+export interface ChampionComparison {
+  operational: {
+    algorithmId: AlgorithmId;
+    label: string;
+    retained: boolean;
+    /** Metrics on this run's holdout; null when the incumbent could not be re-scored. */
+    test: Metrics | null;
+    cvRmse: number | null;
+  } | null;
+  /** This round's best retrained candidate — what the leaderboard ranks first. */
+  candidate: { algorithmId: AlgorithmId; label: string; rmse: number; r2: number } | null;
+  /** The operational algorithm retrained this round (a different model, not the one in service). */
+  retrainedChampion: AlgorithmResult | null;
+  /** True when the leaderboard score for the champion algorithm is not the operational score. */
+  diverges: boolean;
+}
+
+export function championComparison(run: TrainingRun): ChampionComparison {
+  const ranked = [...run.results]
+    .filter((result) => result.status === 'ok' && Number.isFinite(result.test.rmse))
+    .sort((a, b) => a.test.rmse - b.test.rmse);
+  const best = ranked[0] ?? null;
+  const operational = run.operational;
+  const retrainedChampion = operational
+    ? run.results.find((result) => result.id === operational.algorithmId) ?? null
+    : null;
+  const opRmse = operational && Number.isFinite(operational.test.rmse) ? operational.test.rmse : null;
+  return {
+    operational: operational
+      ? {
+          algorithmId: operational.algorithmId,
+          label: operational.label,
+          retained: operational.retained,
+          test: opRmse === null ? null : operational.test,
+          cvRmse: operational.cvRmse !== null && Number.isFinite(operational.cvRmse) ? operational.cvRmse : null,
+        }
+      : null,
+    candidate: best ? { algorithmId: best.id, label: best.label, rmse: best.test.rmse, r2: best.test.r2 } : null,
+    retrainedChampion,
+    diverges: Boolean(
+      operational?.retained &&
+        opRmse !== null &&
+        retrainedChampion &&
+        Math.abs(retrainedChampion.test.rmse - opRmse) > 1e-9,
+    ),
   };
 }
 
@@ -104,29 +179,87 @@ export function analyzeMlRun(run: TrainingRun, project: MlProject, evolution: Ev
   const ranked = [...run.results]
     .filter((result) => result.status === 'ok' && Number.isFinite(result.test.rmse))
     .sort((a, b) => a.test.rmse - b.test.rmse);
-  const champion = run.operational
-    ? run.results.find((result) => result.id === run.operational?.algorithmId) ?? ranked[0]
-    : ranked[0];
-  const second = ranked.find((result) => result.id !== champion?.id);
+  const operational = run.operational;
+  // The operational algorithm retrained this round: same algorithm, different model.
+  const retrainedChampion = operational
+    ? run.results.find((result) => result.id === operational.algorithmId) ?? null
+    : null;
+  const best = ranked[0] ?? null;
+  const runnerUp = ranked[1] ?? null;
+  const champion = operational ? retrainedChampion ?? best : best;
+  const opTest = operational && Number.isFinite(operational.test.rmse) ? operational.test : null;
 
-  if (champion) {
-    const margin = second ? (second.test.rmse - champion.test.rmse) / Math.max(1, second.test.rmse) : null;
+  if (operational) {
+    const detail: string[] = [];
+    if (opTest) {
+      detail.push(
+        `運用モデル（${operational.label}）を今回の holdout ${run.actual.length} 件で再採点すると RMSE ${formatMoney(opTest.rmse, unit)}、MAE ${formatMoney(opTest.mae, unit)}、R² ${formatR2(opTest.r2)}。`,
+      );
+    } else {
+      detail.push(
+        `運用モデル（${operational.label}）は今回の holdout で再採点できませんでした（前回モデルの予測が保存されていません）。`,
+      );
+    }
+    if (operational.retained) {
+      if (best) {
+        detail.push(
+          `今回の最良候補は ${best.label}（RMSE ${formatMoney(best.test.rmse, unit)}）でしたが、同一 holdout で現行チャンピオンを上回らなかったため、前回モデルを運用し続けます。`,
+        );
+      }
+      if (retrainedChampion && opTest && Math.abs(retrainedChampion.test.rmse - opTest.rmse) > 1e-9) {
+        detail.push(
+          retrainedChampion.id === best?.id
+            ? `この ${formatMoney(retrainedChampion.test.rmse, unit)} は今回再学習した ${retrainedChampion.label} の値で、運用中の前回モデルの再採点値（${formatMoney(opTest.rmse, unit)}）とは別のモデルの値です。`
+            : `なお ${retrainedChampion.label} を今回再学習したモデルの holdout RMSE は ${formatMoney(retrainedChampion.test.rmse, unit)} で、運用中の前回モデルとは別のモデルの値です。`,
+        );
+      }
+    } else if (best && runnerUp) {
+      const margin = (runnerUp.test.rmse - best.test.rmse) / Math.max(1, runnerUp.test.rmse);
+      detail.push(
+        `今回の学習では ${best.label} が最良で、2 位の ${runnerUp.label}（RMSE ${formatMoney(runnerUp.test.rmse, unit)}）との差は ${(margin * 100).toFixed(1)}% です。`,
+      );
+    }
+    if (operational.cvRmse !== null && Number.isFinite(operational.cvRmse)) {
+      detail.push(`5 分割 CV の RMSE は ${operational.cvRmse.toFixed(1)} です（運用モデルの前回評価）。`);
+    }
     insights.push({
       id: 'insight-champion',
       kind: 'champion',
-      title: `${run.operational?.retained ? '現行チャンピオンを維持' : 'チャンピオン'}は ${champion.label}`,
-      detail:
-        `holdout ${run.actual.length} 件で RMSE ${formatMoney(champion.test.rmse, unit)}、MAE ${formatMoney(champion.test.mae, unit)}、R² ${champion.test.r2.toFixed(3)}。` +
-        (second && margin !== null
-          ? ` 2 位の ${second.label}（RMSE ${formatMoney(second.test.rmse, unit)}）との差は ${(margin * 100).toFixed(1)}% です。`
-          : '') +
-        ` 5 分割 CV の RMSE は ${champion.cv.meanRmse.toFixed(1)} ± ${champion.cv.stdRmse.toFixed(1)} で、holdout と大きくは乖離していません。`,
+      title: `${operational.retained ? '現行チャンピオンを維持' : 'チャンピオン'}は ${operational.label}`,
+      detail: detail.join(' '),
       evidence: [
-        `${champion.label}: test RMSE ${champion.test.rmse.toFixed(1)} / R² ${champion.test.r2.toFixed(4)}`,
-        `CV RMSE ${champion.cv.meanRmse.toFixed(1)} ± ${champion.cv.stdRmse.toFixed(1)}（${champion.cv.folds.length} 分割）`,
-        `学習 ${champion.fitMs.toFixed(0)} ms / 符号化 ${champion.encoding}`,
+        opTest
+          ? `運用モデル（今回の holdout で再採点） ${operational.label}: test RMSE ${opTest.rmse.toFixed(1)} / R² ${formatR2(opTest.r2)}`
+          : `運用モデル ${operational.label}: 今ラウンドの holdout 再採点なし`,
+        ...(operational.retained && best
+          ? [`今回の最良候補 ${best.label}: test RMSE ${best.test.rmse.toFixed(1)} / R² ${best.test.r2.toFixed(4)}（今回再学習）`]
+          : []),
+        ...(operational.cvRmse !== null && Number.isFinite(operational.cvRmse)
+          ? [`運用モデルの CV RMSE ${operational.cvRmse.toFixed(1)}`]
+          : []),
+        ...(retrainedChampion ? [`学習 ${retrainedChampion.fitMs.toFixed(0)} ms / 符号化 ${retrainedChampion.encoding}`] : []),
       ],
       confidence: 0.9,
+      origin: 'local-ml',
+    });
+  } else if (best) {
+    const margin = runnerUp ? (runnerUp.test.rmse - best.test.rmse) / Math.max(1, runnerUp.test.rmse) : null;
+    insights.push({
+      id: 'insight-champion',
+      kind: 'champion',
+      title: `チャンピオン（今回の最良候補）は ${best.label}`,
+      detail:
+        `holdout ${run.actual.length} 件で RMSE ${formatMoney(best.test.rmse, unit)}、MAE ${formatMoney(best.test.mae, unit)}、R² ${formatR2(best.test.r2)}。` +
+        (runnerUp && margin !== null
+          ? ` 2 位の ${runnerUp.label}（RMSE ${formatMoney(runnerUp.test.rmse, unit)}）との差は ${(margin * 100).toFixed(1)}% です。`
+          : '') +
+        ` 5 分割 CV の RMSE は ${best.cv.meanRmse.toFixed(1)} ± ${best.cv.stdRmse.toFixed(1)} で、holdout と大きくは乖離していません。`,
+      evidence: [
+        `${best.label}: test RMSE ${best.test.rmse.toFixed(1)} / R² ${best.test.r2.toFixed(4)}`,
+        `CV RMSE ${best.cv.meanRmse.toFixed(1)} ± ${best.cv.stdRmse.toFixed(1)}（${best.cv.folds.length} 分割）`,
+        `学習 ${best.fitMs.toFixed(0)} ms / 符号化 ${best.encoding}`,
+      ],
+      confidence: 0.85,
       origin: 'local-ml',
     });
   }
@@ -154,7 +287,6 @@ export function analyzeMlRun(run: TrainingRun, project: MlProject, evolution: Ev
 
   const diagnostics = residualDiagnostics(run);
   if (diagnostics && champion) {
-    const outlierShare = diagnostics.outliers.filter((entry) => Math.abs(entry.residual) > diagnostics.sdResidual * 2).length;
     insights.push({
       id: 'insight-residual',
       kind: 'residual',
@@ -168,7 +300,8 @@ export function analyzeMlRun(run: TrainingRun, project: MlProject, evolution: Ev
         (Math.abs(diagnostics.heteroCorrelation) > 0.4
           ? ' 高額・大きい仕様ほど誤差が拡大しているため、その領域の実測データを追加すると改善余地があります。'
           : ' 誤差の大きさは仕様の大小に偏っていません。') +
-        ` 2σ を超える外れ残差は ${outlierShare} 件（${run.actual.length} 件中）。`,
+        ` 2σ を超える外れ残差は ${diagnostics.outlierCount2sd} 件（${run.actual.length} 件中）。` +
+        `（根拠には大きい順に ${diagnostics.outliers.length} 件を掲載しています。）`,
       evidence: diagnostics.outliers.map(
         (entry) =>
           `#${entry.index + 1}: 実測 ${formatMoney(entry.actual, unit)} / 予測 ${formatMoney(entry.predicted, unit)} / 残差 ${entry.residual.toFixed(1)}`,
@@ -272,9 +405,15 @@ export function mlSummaryPayload(run: TrainingRun, project: MlProject, evolution
       ? {
           algorithm: run.operational.label,
           retained: run.operational.retained,
+          /** The model in service, re-scored on this run's holdout. */
+          scope: 'operational',
           test: run.operational.test,
           cvRmse: run.operational.cvRmse,
         }
+      : null,
+    /** Retrained this round. When the champion was retained, its numbers are not the operational ones. */
+    bestCandidate: ranked[0]
+      ? { algorithm: ranked[0].label, test: ranked[0].test, cvMeanRmse: ranked[0].cv.meanRmse }
       : null,
     leaderboard: ranked.map((result) => ({
       algorithm: result.label,
@@ -286,6 +425,7 @@ export function mlSummaryPayload(run: TrainingRun, project: MlProject, evolution
       encoding: result.encoding,
     })),
     importance: ranked[0]?.importance.slice(0, 8) ?? [],
+    importanceSource: ranked[0]?.label ?? null,
     residual: (() => {
       const diagnostics = residualDiagnostics(run);
       if (!diagnostics) return null;
@@ -293,6 +433,8 @@ export function mlSummaryPayload(run: TrainingRun, project: MlProject, evolution
         mean: diagnostics.meanResidual,
         sd: diagnostics.sdResidual,
         heteroCorrelation: diagnostics.heteroCorrelation,
+        sigmaThreshold: diagnostics.sigmaThreshold,
+        outlierCount: diagnostics.outlierCount2sd,
         outliers: diagnostics.outliers,
       };
     })(),

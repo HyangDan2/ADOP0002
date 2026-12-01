@@ -41,7 +41,13 @@ export function ModelArenaView() {
         value: valueOf(result, metric),
         color: colorForAlgorithm(result.id),
         emphasis: isChampion ? 'champion' : isFamily ? 'family' : null,
-        note: isChampion ? '全体チャンピオン' : isFamily ? `${FAMILY_LABEL[result.family]}代表` : FAMILY_LABEL[result.family],
+        note: isChampion
+          ? run?.operational?.retained
+            ? 'チャンピオン（今回の再学習版）'
+            : '全体チャンピオン'
+          : isFamily
+            ? `${FAMILY_LABEL[result.family]}代表`
+            : FAMILY_LABEL[result.family],
       };
     });
   }, [ok, metric, run]);
@@ -114,6 +120,8 @@ export function ModelArenaView() {
         </ChartFrame>
         <p className="ml-hint">
           ♛ は全体チャンピオン、小見出しは各系統の代表です。R² は大きいほど、RMSE と MAE は小さいほど良い指標です。
+          ここに並ぶのは今回の学習で再トレーニングしたモデルのスコアで、運用中のモデルの holdout 再採点値は
+          「概観」タブの運用チャンピオン欄に出ます。
         </p>
       </Panel>
 

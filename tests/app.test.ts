@@ -124,6 +124,27 @@ describe('ML app shell', () => {
     expect(schema).toContain('Y Cost (JPY)');
   });
 
+  it('does not create a second identical sample project from the dashboard step', async () => {
+    await mount();
+    await click('create-sample');
+    // The boot seed already installed this project, so the step reuses it.
+    await waitForText('サンプルプロジェクトは作成済みです');
+    await go('#/data');
+    await settle(2);
+    expect(container.textContent).not.toContain('そのほかのプロジェクト');
+    expect(container.textContent).toContain('部品原価モデリング');
+  });
+
+  it('shows snapshot times in local time, not as a UTC ISO slice', async () => {
+    await mount('#/insights');
+    await click('save-snapshot');
+    await waitForText('スナップショットを保存しました');
+    await settle(2);
+    const row = container.querySelector('.ml-snapshot-list .ml-sub')?.textContent ?? '';
+    expect(row).toMatch(/\d{4}\/\d{1,2}\/\d{1,2} \d{2}:\d{2}/);
+    expect(row).not.toMatch(/\d{4}-\d{2}-\d{2}/);
+  });
+
   it('walks the eight acceptance steps through the UI', async () => {
     await mount();
 
