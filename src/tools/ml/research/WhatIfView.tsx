@@ -181,10 +181,8 @@ export function WhatIfView() {
                       data-testid={`whatif-range-${spec.id}`}
                     />
                     <input
-                      type="number"
-                      min={spec.min}
-                      max={spec.max}
-                      step="any"
+                      type="text"
+                      inputMode="decimal"
                       value={shown(spec)}
                       onChange={(event) => setValue(spec, event.target.value)}
                       data-testid={`whatif-${spec.id}`}
