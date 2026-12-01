@@ -216,7 +216,7 @@ export function HBarChart(props: {
   const labelWidth = props.labelWidth ?? 208;
   const rowHeight = props.rowHeight ?? 32;
   const width = 760;
-  const padding = { top: 10, right: 74, bottom: 26, left: labelWidth };
+  const padding = { top: 10, right: 74, bottom: 42, left: labelWidth };
   const height = padding.top + padding.bottom + rowHeight * bars.length;
   const plotWidth = width - padding.left - padding.right;
   const values = bars.map((bar) => bar.value);
@@ -928,20 +928,16 @@ export function Surface3DChart(props: {
 
   const axisLabels = [
     {
-      text: `${surface.xName}`,
-      at: toScreen(rotator(1.1, 0.06, 0)),
-      min: `${fmt(surface.xValues[0], 0)}`,
-      minAt: toScreen(rotator(0, 0, 0)),
-      max: `${fmt(surface.xValues[surface.xValues.length - 1], 0)}`,
-      maxAt: toScreen(rotator(1, 0, 0)),
+      text: `${surface.xName} ${fmt(surface.xValues[0], 0)}–${fmt(surface.xValues[surface.xValues.length - 1], 0)}`,
+      at: toScreen(rotator(1, 0, 0)),
+      anchor: 'middle' as const,
+      offset: { x: 0, y: 18 },
     },
     {
-      text: `${surface.yName}`,
-      at: toScreen(rotator(0.06, 1.1, 0)),
-      min: `${fmt(surface.yValues[0], 1)}`,
-      minAt: toScreen(rotator(0, 0, 0)),
-      max: `${fmt(surface.yValues[surface.yValues.length - 1], 1)}`,
-      maxAt: toScreen(rotator(0, 1, 0)),
+      text: `${surface.yName} ${fmt(surface.yValues[0], 1)}–${fmt(surface.yValues[surface.yValues.length - 1], 1)}`,
+      at: toScreen(rotator(0, 1, 0)),
+      anchor: 'middle' as const,
+      offset: { x: 0, y: 18 },
     },
   ];
 
@@ -1062,17 +1058,15 @@ export function Surface3DChart(props: {
           );
         })}
         {axisLabels.map((label) => (
-          <g key={label.text}>
-            <text x={label.at.x} y={label.at.y} className="chart-label" textAnchor="middle">
-              {label.text}
-            </text>
-            <text x={label.minAt.x - 6} y={label.minAt.y + 10} className="chart-tick" textAnchor="end">
-              {label.min}
-            </text>
-            <text x={label.maxAt.x + 4} y={label.maxAt.y + 10} className="chart-tick">
-              {label.max}
-            </text>
-          </g>
+          <text
+            key={label.text}
+            x={label.at.x + label.offset.x}
+            y={label.at.y + label.offset.y}
+            className="chart-label"
+            textAnchor={label.anchor}
+          >
+            {label.text}
+          </text>
         ))}
         <text x={zTop.x - 8} y={zTop.y} className="chart-tick" textAnchor="end">
           {format(surface.zMax)}

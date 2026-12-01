@@ -41,8 +41,15 @@ export function ModelEvolutionView() {
 
   const visible = series.filter((entry) => !hidden.has(entry.id));
   const unitLabel = project.target.unit ? ` (${project.target.unit})` : '';
+  // When no round added rows, every point would land on the same x; fall back to
+  // the round number and say so, instead of stacking all series on one line.
+  const sameRows = ticks.length < 2;
+  const chartSeries = visible.map((entry) => ({
+    ...entry,
+    points: sameRows ? entry.points.map((point) => ({ ...point, x: point.round })) : entry.points,
+  }));
   const markers = swaps.map((swap) => ({
-    x: swap.rows,
+    x: sameRows ? swap.round : swap.rows,
     label: `${swap.fromLabel} → ${swap.toLabel}`,
     tone: swap.decision === 'PROMOTED' ? ('accent' as const) : ('warn' as const),
   }));
@@ -104,13 +111,13 @@ export function ModelEvolutionView() {
           testId="vis-evolution-chart"
         >
           <RowsLineChart
-            series={visible.map((entry) => ({
+            series={chartSeries.map((entry) => ({
               id: entry.id,
               label: entry.label,
               color: colorForAlgorithm(entry.id),
               points: entry.points,
             }))}
-            xLabel="累積の実測行数"
+            xLabel={sameRows ? '再学習ラウンド（行数は同一）' : '累積の実測行数'}
             yLabel={METRIC_INFO[metric].axis}
             markers={markers}
             testId="vis-evolution-lines"
@@ -123,6 +130,10 @@ export function ModelEvolutionView() {
           <Badge tone="soft">{swaps.length} 回のチャンピオン交代</Badge>
           <Badge tone="soft">{METRIC_INFO[metric].hint}</Badge>
         </div>
+
+        {sameRows ? (
+          <p className="viz-note">行数が増えていないラウンドしかないため、横軸を再学習ラウンドに切り替えています。データを追加して再学習すると、横軸は累積行数になります。</p>
+        ) : null}
 
         <p className="ml-hint">
           縦線はチャンピオン交代（{swaps.length > 0 ? swaps.map((swap) => `第${swap.round}回 ${swap.toLabel}`).join(' / ') : 'まだ交代なし'}）。
