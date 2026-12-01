@@ -45,6 +45,9 @@ preserved for reference and described at the end.
 │  trainer.ts    prepare → trainAlgorithm → finalizeRun (one split)          │
 │  retrain.ts    promotion rule + evolution entry                            │
 │  insight.ts    deterministic analysis of the run's own numbers             │
+│  viz.ts        Phase 2: permutation importance, PDP, response surface,     │
+│                histogram, per-level error stats (all real re-scoring)      │
+│  history.ts    Phase 2: per-round / per-algorithm score record (VIS-02)    │
 ├───────────────────────────────────────────────────────────────────────────┤
 │ AI gateway (optional)                                                     │
 │  adapters/aiAdapter.ts  provider transport (shared with the legacy panel)  │
@@ -166,7 +169,7 @@ new rows persisted
 
 ---
 
-## 8. Test surface (149 tests)
+## 8. Test surface (177 tests)
 
 | File | Focus |
 | --- | --- |
@@ -176,10 +179,13 @@ new rows persisted
 | `tests/ml/trainer.test.ts` | seven models on one split, recomputed metrics, CV folds, encoder leakage check, reproducibility, importance, data shortage |
 | `tests/ml/retrain.test.ts` | promotion rule (promote/retain/fail/margin), first round, append+retrain, retention on thin data, failure retention, sample DGP coverage |
 | `tests/ml/uat-gate1.test.ts` | the eight acceptance steps end to end (engine) + data-volume effect |
+| `tests/ml/viz.test.ts` | Phase 2 engine: permutation importance on real holdout rows (including a pure-noise column), numeric/categorical PDP, response surface + hull/extrapolation/support, histogram, per-level error quartiles, what-if scoring |
+| `tests/ml/history.test.ts` | Phase 2 history: run → point, upsert, series, improvement, champion swaps, evolution-log fallback, store round-trip |
 | `tests/app.test.ts` | DOM smoke test of the eight steps through the real UI, theme, connection modal |
+| `tests/app-phase2.test.ts` | DOM smoke test of VIS-01…VIS-06 from a real run: every tab renders, bar drill-down, metric/legend toggles, PDP switch, surface fixed values, what-if change + baseline delta, second retraining round |
 | `tests/engine/*` | 93 preserved tests for the legacy cost engine, parser, DAG, export and AI adapter |
 
-56 tests cover the ML platform; 93 cover the preserved cost engine.
+84 tests cover the ML platform; 93 cover the preserved cost engine.
 
 ---
 
@@ -196,3 +202,48 @@ exposes them:
 
 `modelExport.ts` is the only shared module the new code depends on (its OOXML sheet writer is re-used);
 everything it did for the cost studios still works and is still tested.
+
+---
+
+## 10. Visual Research Center (Phase 2 — VIS-01 ~ VIS-06)
+
+The dashboard is the Visual Research Center: one sticky tab strip, seven sections, all reading the same
+run. The overview keeps the original one-glance dashboard; VIS-01…06 drill into the same numbers.
+
+| # | Section | Engine source | What the reader sees |
+| --- | --- | --- | --- |
+| 00 | Overview | `trainer` + `insight` | Champion strip, leaderboard, actual vs predicted, residual plot, champion RMSE/R² per retraining round, evolution table |
+| 01 | Model Arena | `AlgorithmResult` | Metric switch (MAE / RMSE / R²) on horizontal bars, champion + family champion marks, bar click → parameters, fit time, fold CV, error summary |
+| 02 | Model Evolution | `history.ts` | One line per algorithm over cumulative measured rows, champion-swap markers, first→latest improvement, legend toggles |
+| 03 | Cost Sensitivity | `viz.ts` | Permutation importance (real re-scoring of the holdout), numeric PDP with a 10–90 band and a support rug, per-level cost distribution and level-average predictions |
+| 04 | Cost Landscape | `viz.ts` | 2-D heat map and 3-D surface (drag to rotate, wheel/buttons to zoom, hover readout), axis selection, fixed values for the other columns, extrapolation / hull / zero-support marking |
+| 05 | Model Diagnostics | `insight` + `viz.ts` | Actual vs predicted, residual plot, error histogram, per-level residual boxes and scores, worst residuals |
+| 06 | What-if | `predict` / `predictAll` | Schema-generated inputs, live prediction with a 95% interval, delta in money and % against a saved baseline, every fitted algorithm side by side, baseline save/restore |
+
+### 10.1 Real numbers only
+
+- Permutation importance re-scores the champion on **this run's holdout rows** (never the training rows) and
+  shuffles one column at a time; the model is not refitted. The shuffle is seeded, so a run is reproducible.
+- PDP sets one column across a grid of the observed range and averages the champion's predictions; the band is
+  the 10–90 percentile of the per-row predictions, and the rug is how many holdout rows back each point.
+- The response surface transforms the whole grid in one pass; each cell is one prediction. Support counts come
+  from binning the actual rows, `inHull` from a monotone-chain convex hull of the (x, y) data, and
+  `extrapolated` from the observed min/max.
+- No chart invents a series: `charts.tsx` (Phase 1) and the Phase 2 kit (`tools/ml/research/vizKit.tsx`) draw
+  only engine output, with SVG viewBox scaling so a chart works on a phone and in the expanded modal.
+
+### 10.2 Evolution record
+
+`history.ts` adds one `HistoryPoint` per round: rows, decision, champion and every successful algorithm's
+holdout/CV scores. It is persisted in the same store (key `history:<projectId>`) and cleared with the run
+history. Projects trained before Phase 2 derive a partial record from the evolution log, so the tab never
+shows an empty chart when a real history exists. The default axis is **CV RMSE** because it is defined the same
+way in every round (out-of-fold on that round's training rows); holdout metrics are offered too, labelled as
+per-round.
+
+### 10.3 Interaction policy
+
+Tooltips and a per-tab glossary explain MAE, RMSE, R², permutation importance, PDP, residual and extrapolation.
+Every chart has an expand control (modal), hover readouts, and — for the surface — rotation/zoom plus fixed-value
+controls. All controls are keyboard-reachable (`role="button"` on bars, range sliders for the surface) and the
+layout collapses to a single column below 900 px.

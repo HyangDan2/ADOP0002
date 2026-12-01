@@ -41,7 +41,7 @@ export function MetricPair({ metrics }: { metrics: Metrics }) {
 }
 
 export function Panel(props: {
-  title: string;
+  title: ReactNode;
   subtitle?: string;
   actions?: ReactNode;
   children: ReactNode;

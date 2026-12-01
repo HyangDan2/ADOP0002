@@ -15,7 +15,7 @@ Live: **https://hyangdan2.github.io/ADOP0002/**（PR #1 のマージ後に反映
 
 | 日本語 | ラベル | ルート | 内容 |
 | --- | --- | --- | --- |
-| ダッシュボード | Dashboard | `#/dashboard` | グローバル／系統別チャンピオン、アルゴリズム・リーダーボード、実測 vs 予測、残差、再学習による性能推移。 |
+| ダッシュボード | Dashboard | `#/dashboard` | Visual Research Center。概観（チャンピオン・リーダーボード・残差・性能推移）＋ VIS-01 モデル・アリーナ / VIS-02 モデルの進化 / VIS-03 コスト感受性 / VIS-04 コスト地形 / VIS-05 モデル診断 / VIS-06 What-if。 |
 | プロジェクト・データ | Project & Data | `#/data` | 説明変数 X（数・型・範囲・水準）と目的変数 Y の宣言、サンプル生成、CSV／手入力、仮想実測データの追加。 |
 | 学習・リーダーボード | Training & Arena | `#/arena` | 7 アルゴリズムの同時学習、5 分割 CV、フォールド別スコア、パラメータ、チャンピオン比較、再学習の系譜。 |
 | 予測シミュレーター | Predict | `#/predict` | スキーマから自動生成される入力フォーム。新しい仕様 X → 予測 Y と 95% 予測区間。 |
@@ -29,6 +29,25 @@ Live: **https://hyangdan2.github.io/ADOP0002/**（PR #1 のマージ後に反映
 4. ダッシュボードでチャンピオンと残差を確認し、**予測シミュレーター** で新しい仕様の原価を推定。
 5. **新規実測データ追加**（+50 行）を押すと、データ追記 → 全モデル再学習 → 統一 holdout での再評価 →
    チャンピオン比較 → 昇格／維持の判断までが自動で走り、性能推移のグラフが 1 点伸びます。
+
+## Visual Research Center（Phase 2）
+
+ダッシュボードは 7 つのセクションを持ちます。どの図も、実際に学習したモデル・
+holdout の実測・再学習履歴から計算した値だけを描きます。
+
+| # | セクション | 見せるもの |
+| --- | --- | --- |
+| 00 | 概観 | グローバル／系統別チャンピオン、リーダーボード、実測 vs 予測、残差、性能推移、再学習履歴 |
+| 01 | Model Arena | MAE / RMSE / R² 切替の横棒比較、チャンピオンと系統代表の強調、棒クリックでハイパーパラメータ・学習時間・フォールド別 CV・誤差要約 |
+| 02 | Model Evolution | 累積行数に対するアルゴリズム別スコア（CV RMSE など）、チャンピオン交代マーカー、初回→最新の改善率、凡例で系列の表示切替 |
+| 03 | Cost Sensitivity | 実測の Permutation Importance（holdout 再採点）、数値変数の PDP（平均＋10–90 バンド＋実測分布）、カテゴリ別コスト分布と水準別平均予測 |
+| 04 | Cost Landscape | 2D ヒートマップと 3D 応答曲面（ドラッグ回転・ズーム・ホバー）、任意の X / Y 選択、残り変数の固定、外挿・凸包外・実測ゼロセルの提示 |
+| 05 | Model Diagnostics | 実測 vs 予測（y = x）、残差プロット、誤差ヒストグラム、カテゴリ別誤差分布と水準別スコア、外れ残差 |
+| 06 | What-if | スキーマから自動生成する入力、入力即時の予測と 95% 区間、基準仕様との差額・差率、全アルゴリズムの同時比較、基準の保存・復元 |
+
+エンジン側の追加は `src/engine/ml/viz.ts`（Permutation Importance / PDP / 応答曲面 / ヒストグラム /
+カテゴリ別誤差）と `src/engine/ml/history.ts`（ラウンド別・アルゴリズム別スコア）。
+評価用の行は「そのラウンドの holdout」で、モデルは再学習せずに再採点します。
 
 ## アルゴリズム
 
@@ -88,7 +107,7 @@ export PATH="/workspace/node/bin:$PATH"
 npm install
 npm run dev        # http://localhost:5174/ADOP0002/
 npx tsc --noEmit
-npm test           # Vitest: 149 tests
+npm test           # Vitest: 177 tests
 npm run build
 npm run preview    # http://localhost:4174/ADOP0002/
 ```
