@@ -10,7 +10,7 @@ export function PredictTool() {
   const { project, run, canPredict, predict, training, train } = useMl();
   const [values, setValues] = useState<Record<string, string>>({});
   const [result, setResult] = useState<PredictionResult | null>(null);
-  const [history, setHistory] = useState<Array<{ at: string; label: string; value: number; lower: number; upper: number }>>([]);
+  const [history, setHistory] = useState<Array<{ id: string; at: string; label: string; value: number; lower: number; upper: number }>>([]);
   const [error, setError] = useState<string | null>(null);
 
   const defaults = useMemo(() => {
@@ -67,6 +67,7 @@ export function PredictTool() {
     setHistory((current) =>
       [
         {
+          id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
           at: new Date().toISOString(),
           label: project.features
             .map((spec) => `${spec.name}=${input[spec.id]}`)
@@ -216,10 +217,18 @@ export function PredictTool() {
       ) : null}
 
       {history.length > 0 ? (
-        <Panel title="このセッションの予測履歴" subtitle="最新 8 件">
+        <Panel
+          title="このセッションの予測履歴"
+          subtitle="最新 8 件 · 入力と結果は書き換えず、新しい予測として追加されます"
+          actions={
+            <button type="button" className="btn btn-sm btn-ghost" onClick={() => setHistory([])} data-testid="clear-predictions">
+              すべて消去
+            </button>
+          }
+        >
           <ul className="ml-prediction-history">
             {history.map((entry) => (
-              <li key={entry.at + entry.value}>
+              <li key={entry.id} data-testid={`prediction-entry-${entry.id}`}>
                 <span className="ml-history-time">{formatClockTime(entry.at)}</span>
                 <span className="ml-history-label">{entry.label}</span>
                 <b>
@@ -228,6 +237,14 @@ export function PredictTool() {
                 <span className="ml-sub">
                   ({formatMetric(entry.lower, 0)} – {formatMetric(entry.upper, 0)})
                 </span>
+                <button
+                  type="button"
+                  className="icon-btn tiny danger"
+                  aria-label="この予測履歴を削除"
+                  onClick={() => setHistory((current) => current.filter((item) => item.id !== entry.id))}
+                >
+                  ×
+                </button>
               </li>
             ))}
           </ul>
