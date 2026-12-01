@@ -1,4 +1,4 @@
-import { Fragment, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 import { useMl } from '../../state/MlProvider';
 import { Badge } from '../../components/ui';
 import { ProgressBar } from './charts';
@@ -6,10 +6,17 @@ import { FamilyBadge, Panel, formatMetric, formatSigned } from './shared';
 import { ALGORITHM_META, ALGORITHM_ORDER, type AlgorithmId } from '../../engine/ml/types';
 
 export function ArenaTool() {
-  const { project, run, evolution, training, train, notify } = useMl();
-  const [selected, setSelected] = useState<AlgorithmId[]>([...ALGORITHM_ORDER]);
-  const [folds, setFolds] = useState(5);
-  const [holdout, setHoldout] = useState(0.2);
+  const { project, run, evolution, training, trainingConfig, setTrainingConfig, train, notify } = useMl();
+  const [selected, setSelected] = useState<AlgorithmId[]>(trainingConfig.algorithms);
+  const [folds, setFolds] = useState(trainingConfig.folds);
+  const [holdout, setHoldout] = useState(trainingConfig.holdout);
+
+  // Each project keeps its own last-used training configuration.
+  useEffect(() => {
+    setSelected(trainingConfig.algorithms);
+    setFolds(trainingConfig.folds);
+    setHoldout(trainingConfig.holdout);
+  }, [project?.id, trainingConfig]);
   const [expanded, setExpanded] = useState<AlgorithmId | null>(null);
 
   const ranked = useMemo(() => {
@@ -36,6 +43,7 @@ export function ArenaTool() {
       notify('少なくとも 1 つのアルゴリズムを選択してください。');
       return;
     }
+    await setTrainingConfig({ algorithms: selected, folds, holdout });
     await train({ algorithms: selected, folds, holdout });
   };
 
@@ -280,37 +288,28 @@ export function ArenaTool() {
           </Panel>
         </>
       ) : (
-        <Panel title="まだ学習していません" subtitle="上の設定で学習を開始してください。">
+        <Panel title="まだ学習していません" subtitle="上の設定で学習を開始してください。" testId="training-empty">
           <p className="ml-hint">
             {project.rows.length < 12
-              ? '先に「プロジェクト・データ」で実測データを用意してください。'
-              : `${project.rows.length} 行のデータが準備できています。7 アルゴリズムを同一条件で比較します。`}
+              ? `学習には 12 行以上必要です。いまは ${project.rows.length} 行。データセットで実測値を用意してください。`
+              : `${project.rows.length} 行のデータが準備できています。選択したアルゴリズムを同一条件で比較します。`}
           </p>
         </Panel>
       )}
 
-      {evolution.length > 0 ? (
-        <Panel title="再学習の系譜" subtitle="データが増えるたびに、チャンピオンがどう変わったか。" testId="arena-history">
-          <ol className="ml-timeline">
-            {[...evolution]
-              .sort((a, b) => b.round - a.round)
-              .map((entry) => (
-                <li key={entry.id} className={entry.decision.toLowerCase()}>
-                  <span className="ml-timeline-round">第 {entry.round} 回</span>
-                  <span className="ml-timeline-rows">{entry.rows} 行</span>
-                  <Badge tone={entry.decision === 'PROMOTED' ? 'accent' : entry.decision === 'FAILED' ? 'danger' : 'warn'}>
-                    {entry.decision}
-                  </Badge>
-                  <span className="ml-timeline-body">
-                    {entry.candidateLabel} RMSE {formatMetric(entry.candidateRmse)} → {entry.championLabel} RMSE{' '}
-                    {formatMetric(entry.championRmse)}
-                  </span>
-                  <span className="ml-timeline-delta">{formatSigned(entry.deltaPercent, 2)}%</span>
-                </li>
-              ))}
-          </ol>
-        </Panel>
-      ) : null}
+      <div className="tr-links">
+        <span className="ml-hint">
+          {evolution.length > 0
+            ? `再学習 ${evolution.length} 回 · 最新の判定 ${evolution[evolution.length - 1]?.decision ?? '—'}`
+            : 'まだ再学習の履歴はありません。'}
+        </span>
+        <a className="btn btn-sm" href="#/history">
+          学習履歴を開く →
+        </a>
+        <a className="btn btn-sm" href="#/registry">
+          モデル・レジストリ →
+        </a>
+      </div>
     </div>
   );
 }

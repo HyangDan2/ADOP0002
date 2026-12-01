@@ -98,23 +98,35 @@ afterEach(async () => {
 });
 
 describe('ML app shell', () => {
-  it('lands on the dashboard with the five studios', async () => {
+  it('lands on the overview with the workspace drawer destinations', async () => {
     await mount();
     const text = container.textContent ?? '';
     expect(text).toContain('白花館');
     expect(text).toContain('Auto-ML Studio');
-    for (const id of ['dashboard', 'data', 'arena', 'predict', 'insights']) {
-      expect(byTestId(`tab-${id}`)).not.toBeNull();
+    // The five studio chips are gone; every destination is in the drawer, in
+    // four sections, and the toolbar keeps its six controls.
+    for (const id of ['overview', 'project', 'schema', 'dataset', 'training', 'registry', 'history', 'arena', 'predict', 'insights', 'snapshots']) {
+      expect(byTestId(`tab-${id}`), `missing drawer destination ${id}`).not.toBeNull();
     }
-    expect(byTestId('dashboard-empty')).not.toBeNull();
-    expect(text).toContain('最初のベンチマークを実行する');
+    for (const id of ['drawer-toggle', 'active-project', 'theme-toggle', 'connection-button', 'global-settings-button']) {
+      expect(byTestId(id), `missing toolbar control ${id}`).not.toBeNull();
+    }
+    expect(byTestId('card-dataset')).not.toBeNull();
+    expect(byTestId('card-champion')).not.toBeNull();
+    expect(byTestId('card-performance')).not.toBeNull();
+    expect(byTestId('card-evolution')).not.toBeNull();
+    expect(byTestId('card-training')).not.toBeNull();
+    // WO-06: no phase badge and no duplicated studio chips in the header.
+    expect(text).not.toContain('Phase 2');
+    expect(container.querySelector('.tool-switcher')).toBeNull();
   });
 
-  it('creates the sample project and shows its X/Y schema', async () => {
+  it('opens the sample project and shows its X/Y schema', async () => {
     await mount();
-    await click('create-sample');
+    await go('#/project');
+    await click('sample-project');
     await waitForText('部品原価モデリング');
-    await go('#/data');
+    await go('#/dataset');
     await waitForText('part_type');
     const schema = container.textContent ?? '';
     for (const name of ['part_type', 'material_grade', 'tolerance_class', 'volume_cm3', 'machining_hours', 'batch_qty']) {
@@ -124,15 +136,15 @@ describe('ML app shell', () => {
     expect(schema).toContain('Y Cost (JPY)');
   });
 
-  it('does not create a second identical sample project from the dashboard step', async () => {
+  it('does not create a second identical sample project from the project page', async () => {
     await mount();
-    await click('create-sample');
-    // The boot seed already installed this project, so the step reuses it.
+    await go('#/project');
+    await click('sample-project');
+    // The boot seed already installed this project, so the action reuses it.
     await waitForText('サンプルプロジェクトは作成済みです');
-    await go('#/data');
     await settle(2);
-    expect(container.textContent).not.toContain('そのほかのプロジェクト');
     expect(container.textContent).toContain('部品原価モデリング');
+    expect(byTestId('project-rows')?.querySelectorAll('li').length).toBe(1);
   });
 
   it('shows snapshot times in local time, not as a UTC ISO slice', async () => {
@@ -149,16 +161,17 @@ describe('ML app shell', () => {
     await mount();
 
     // 1–2. Sample project + schema
-    await click('create-sample');
+    await go('#/project');
+    await click('sample-project');
     await waitForText('部品原価モデリング');
 
     // 3. Generate 200 measured rows
-    await go('#/data');
+    await go('#/dataset');
     await click('generate-rows');
     await waitForText('200 行', 30_000);
 
     // 4–5. Train seven algorithms and read the leaderboard
-    await go('#/arena');
+    await go('#/training');
     await click('train-button');
     await waitForText('チャンピオン更新', 60_000);
     const text = container.textContent ?? '';
@@ -168,8 +181,8 @@ describe('ML app shell', () => {
     }
     expect(byTestId('arena-results')?.textContent).toContain('RMSE');
 
-    // Dashboard: champion cards, leaderboard and the four charts
-    await go('#/dashboard');
+    // Research overview: champion cards, leaderboard and the four charts
+    await go('#/research/overview');
     await waitForText('Global Champion');
     expect(byTestId('global-champion')?.textContent?.length).toBeGreaterThan(2);
     expect(byTestId('champion-rmse')?.textContent).not.toBe('—');
@@ -180,11 +193,11 @@ describe('ML app shell', () => {
     expect(byTestId('evolution-r2')).not.toBeNull();
 
     // 6–7. Append 50 rows → automatic retraining + evolution row
-    await go('#/data');
+    await go('#/dataset');
     await click('count-50');
     await click('generate-rows');
     await waitForText('250 行', 30_000);
-    await go('#/dashboard');
+    await go('#/research/overview');
     await waitForElement('evolution-row-2', 60_000);
     expect(container.textContent).toContain('再学習の履歴');
     expect(container.textContent).toContain('前回維持');

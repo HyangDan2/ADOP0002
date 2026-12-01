@@ -31,9 +31,10 @@ preserved for reference and described at the end.
 ```
 ┌───────────────────────────────────────────────────────────────────────────┐
 │ UI (React 19)                                                             │
-│  ダッシュボード #/dashboard  プロジェクト・データ #/data                     │
-│  学習・リーダーボード #/arena  予測 #/predict  分析・出力 #/insights          │
-│  top bar · theme · connection modal · panels · SVG charts                  │
+│  Workspace Drawer (4 sections) — PROJECT · ML · RESEARCH · STORAGE          │
+│  #/overview #/project #/schema #/dataset #/training #/registry #/history   │
+│  #/research/* #/predict #/insights #/snapshots                             │
+│  top bar (6 controls) · theme · connection modal · panels · SVG charts     │
 ├───────────────────────────────────────────────────────────────────────────┤
 │ ML engine (pure TypeScript — no React, no DOM, no network)                 │
 │  sample.ts     20 種 × 5 仕様の検証データと真の原価プロセス                   │
@@ -207,8 +208,9 @@ everything it did for the cost studios still works and is still tested.
 
 ## 10. Visual Research Center (Phase 2 — VIS-01 ~ VIS-06)
 
-The dashboard is the Visual Research Center: one sticky tab strip, seven sections, all reading the same
-run. The overview keeps the original one-glance dashboard; VIS-01…06 drill into the same numbers.
+The research screens are the Visual Research Center: seven routes under `#/research/*`, all reading the
+same run. `#/research/overview` keeps the original one-glance dashboard; VIS-01…06 drill into the same
+numbers. The top-level `#/overview` is reduced to five summaries (WO-06).
 
 | # | Section | Engine source | What the reader sees |
 | --- | --- | --- | --- |

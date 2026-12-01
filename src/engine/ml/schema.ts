@@ -154,11 +154,14 @@ export function validateProject(input: unknown): ProjectValidation {
 
 /** Coerce one measured value to the declared type; null when out of range. */
 export function coerceFeatureValue(spec: FeatureSpec, raw: unknown): number | string | null {
+  // A missing value is missing, not zero: `Number('')` is 0, which would let an
+  // empty cell (or a variable added after the fact) silently pass a 0–N range.
+  if (raw === null || raw === undefined || (typeof raw === 'string' && raw.trim() === '')) return null;
   if (spec.type === 'categorical') {
-    const text = typeof raw === 'string' ? raw.trim() : String(raw ?? '').trim();
+    const text = typeof raw === 'string' ? raw.trim() : String(raw).trim();
     return spec.categories.includes(text) ? text : null;
   }
-  const numeric = typeof raw === 'number' ? raw : Number(String(raw ?? '').replace(/[,\s]/g, ''));
+  const numeric = typeof raw === 'number' ? raw : Number(String(raw).replace(/[,\s]/g, ''));
   if (!Number.isFinite(numeric)) return null;
   const min = spec.min ?? -Infinity;
   const max = spec.max ?? Infinity;

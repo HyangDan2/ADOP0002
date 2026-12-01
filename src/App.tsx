@@ -1,13 +1,20 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Emblem } from './components/Emblem';
 import { ConnectionSettingsModal } from './components/ConnectionSettingsModal';
-import { Badge } from './components/ui';
-import { TOOLS, toolFromHash, type ToolMeta } from './adapters/registry';
+import { GlobalSettings } from './components/GlobalSettings';
+import { WorkspaceDrawer } from './components/WorkspaceDrawer';
+import { PAGES, pageFromHash, type PageId, type PageMeta } from './adapters/registry';
 import { useMl } from './state/MlProvider';
 import { loadAiSettings, profileFor, sessionApiKey } from './adapters/aiAdapter';
-import { DashboardTool } from './tools/ml/DashboardTool';
-import { DataTool } from './tools/ml/DataTool';
+import { OverviewTool } from './tools/ml/OverviewTool';
+import { ProjectTool } from './tools/ml/ProjectTool';
+import { SchemaTool } from './tools/ml/SchemaTool';
+import { DatasetTool } from './tools/ml/DatasetTool';
 import { ArenaTool } from './tools/ml/ArenaTool';
+import { RegistryTool } from './tools/ml/RegistryTool';
+import { HistoryTool } from './tools/ml/HistoryTool';
+import { SnapshotsTool } from './tools/ml/SnapshotsTool';
+import { ResearchTool, type ResearchView } from './tools/ml/ResearchTool';
 import { PredictTool } from './tools/ml/PredictTool';
 import { InsightsTool } from './tools/ml/InsightsTool';
 import { formatMetric } from './tools/ml/shared';
@@ -15,6 +22,7 @@ import { timeAgo } from './lib/format';
 
 type Theme = 'dark' | 'light';
 const THEME_KEY = 'adop0002.theme';
+const DRAWER_KEY = 'adop0002.drawer';
 
 function initialTheme(): Theme {
   try {
@@ -26,6 +34,15 @@ function initialTheme(): Theme {
   return 'light';
 }
 
+function initialPinned(): boolean {
+  try {
+    if (localStorage.getItem(DRAWER_KEY) === 'collapsed') return false;
+  } catch {
+    /* storage unavailable */
+  }
+  return typeof window === 'undefined' ? true : window.innerWidth >= 1024;
+}
+
 const SAVE_LABEL: Record<string, string> = {
   idle: '待機',
   dirty: '未保存',
@@ -34,16 +51,37 @@ const SAVE_LABEL: Record<string, string> = {
   error: '保存できません',
 };
 
+const RESEARCH_VIEWS: Partial<Record<PageId, ResearchView>> = {
+  'research-overview': 'overview',
+  arena: 'arena',
+  evolution: 'evolution',
+  sensitivity: 'sensitivity',
+  landscape: 'landscape',
+  diagnostics: 'diagnostics',
+  whatif: 'whatif',
+};
+
 export default function App() {
-  const [tool, setTool] = useState<ToolMeta>(() => toolFromHash(window.location.hash));
+  const [page, setPage] = useState<PageMeta>(() => pageFromHash(window.location.hash));
   const [theme, setTheme] = useState<Theme>(initialTheme);
+  const [drawerPinned, setDrawerPinned] = useState<boolean>(initialPinned);
+  const [drawerOpen, setDrawerOpen] = useState<boolean>(initialPinned);
   const [connectionOpen, setConnectionOpen] = useState(false);
-  const [menuOpen, setMenuOpen] = useState(false);
-  const [confirmReset, setConfirmReset] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [engineLabel, setEngineLabel] = useState('ローカル');
   const [engineWarn, setEngineWarn] = useState<string | null>(null);
-  const menuRef = useRef<HTMLDivElement>(null);
-  const { project, run, status, loadError, saveState, saveError, storageLabel, toast, dismissToast, resetAll } = useMl();
+  const {
+    project,
+    run,
+    status,
+    loadError,
+    saveState,
+    saveError,
+    storageLabel,
+    toast,
+    dismissToast,
+    registry,
+  } = useMl();
 
   const refreshEngine = useCallback(() => {
     const settings = loadAiSettings();
@@ -83,57 +121,133 @@ export default function App() {
   }, [theme]);
 
   useEffect(() => {
-    const onHash = () => setTool(toolFromHash(window.location.hash));
+    const onHash = () => {
+      const next = pageFromHash(window.location.hash);
+      setPage(next);
+      // Legacy aliases (#/dashboard, #/data, #/arena) are rewritten so the
+      // address bar always shows a shareable canonical link.
+      if (window.location.hash && window.location.hash !== next.hash) {
+        window.history.replaceState(null, '', next.hash);
+      }
+    };
     window.addEventListener('hashchange', onHash);
     const hash = window.location.hash;
-    // A legacy route (#/sheet …) or an empty hash lands on the dashboard, and the
-    // address bar is corrected so the link is shareable.
-    if (!hash || !TOOLS.some((entry) => `#/${entry.id}` === hash)) {
-      window.location.replace(`${window.location.pathname}#/dashboard`);
+    if (!hash || pageFromHash(hash).hash !== hash) {
+      window.history.replaceState(null, '', pageFromHash(hash).hash);
+      setPage(pageFromHash(hash));
     }
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
 
   useEffect(() => {
-    const onClick = (event: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(event.target as Node)) setMenuOpen(false);
-    };
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setMenuOpen(false);
-    };
-    document.addEventListener('mousedown', onClick);
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('mousedown', onClick);
-      document.removeEventListener('keydown', onKey);
-    };
-  }, []);
+    if (!drawerPinned) return;
+    setDrawerOpen(true);
+    try {
+      localStorage.setItem(DRAWER_KEY, 'pinned');
+    } catch {
+      /* storage unavailable */
+    }
+  }, [drawerPinned]);
 
-  const go = (id: string) => {
-    window.location.hash = `#/${id}`;
-    setTool(toolFromHash(`#/${id}`));
-    setMenuOpen(false);
+  useEffect(() => {
+    const onResize = () => {
+      if (window.innerWidth < 1024 && drawerPinned) {
+        // A narrow window cannot spare the column; the drawer floats instead.
+        setDrawerOpen(false);
+      }
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, [drawerPinned]);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && drawerOpen && !drawerPinned) setDrawerOpen(false);
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [drawerOpen, drawerPinned]);
+
+  const go = (id: PageId) => {
+    const hash = PAGES.find((entry) => entry.id === id)?.hash ?? '#/overview';
+    window.location.hash = hash;
+    setPage(pageFromHash(hash));
+    if (!drawerPinned) setDrawerOpen(false);
   };
 
-  const body =
-    tool.id === 'data' ? (
-      <DataTool />
-    ) : tool.id === 'arena' ? (
-      <ArenaTool />
-    ) : tool.id === 'predict' ? (
-      <PredictTool />
-    ) : tool.id === 'insights' ? (
-      <InsightsTool onOpenConnection={() => setConnectionOpen(true)} />
-    ) : (
-      <DashboardTool />
-    );
+  const toggleDrawer = () => {
+    if (drawerPinned) {
+      setDrawerPinned(false);
+      setDrawerOpen(false);
+      try {
+        localStorage.setItem(DRAWER_KEY, 'collapsed');
+      } catch {
+        /* storage unavailable */
+      }
+      return;
+    }
+    setDrawerOpen((open) => !open);
+  };
+
+  const togglePin = () => {
+    if (drawerPinned) {
+      setDrawerPinned(false);
+      setDrawerOpen(false);
+      try {
+        localStorage.setItem(DRAWER_KEY, 'collapsed');
+      } catch {
+        /* storage unavailable */
+      }
+    } else {
+      setDrawerPinned(true);
+      setDrawerOpen(true);
+    }
+  };
 
   const champion = run?.operational ?? null;
+  const researchView = RESEARCH_VIEWS[page.id];
+
+  const body = researchView ? (
+    <ResearchTool view={researchView} />
+  ) : page.id === 'project' ? (
+    <ProjectTool />
+  ) : page.id === 'schema' ? (
+    <SchemaTool />
+  ) : page.id === 'dataset' ? (
+    <DatasetTool />
+  ) : page.id === 'training' ? (
+    <ArenaTool />
+  ) : page.id === 'registry' ? (
+    <RegistryTool />
+  ) : page.id === 'history' ? (
+    <HistoryTool />
+  ) : page.id === 'snapshots' ? (
+    <SnapshotsTool />
+  ) : page.id === 'predict' ? (
+    <PredictTool />
+  ) : page.id === 'insights' ? (
+    <InsightsTool onOpenConnection={() => setConnectionOpen(true)} />
+  ) : (
+    <OverviewTool />
+  );
 
   return (
-    <div className="app-shell">
+    <div className={`app-shell ${drawerPinned ? 'with-drawer' : ''}`}>
       <header className="topbar">
-        <a className="brand" href="#/dashboard" onClick={() => go('dashboard')} aria-label="HD2Lab 白花館 ホーム">
+        <button
+          type="button"
+          className="icon-btn drawer-toggle"
+          aria-label={drawerOpen ? 'ワークスペースを閉じる' : 'ワークスペースを開く'}
+          aria-expanded={drawerOpen}
+          onClick={toggleDrawer}
+          data-testid="drawer-toggle"
+        >
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+            <path d="M4 6h16M4 12h16M4 18h16" />
+          </svg>
+        </button>
+
+        <a className="brand" href="#/overview" onClick={() => go('overview')} aria-label="HD2Lab 白花館 ホーム">
           <span className="brand-mark">
             <Emblem size={26} />
           </span>
@@ -142,22 +256,23 @@ export default function App() {
             <span>Auto-ML Studio</span>
           </span>
         </a>
-        <span className="brand-divider" aria-hidden="true" />
-        <nav className="tool-switcher" aria-label="スタジオ切り替え">
-          {TOOLS.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              className="tool-chip"
-              aria-current={item.id === tool.id}
-              onClick={() => go(item.id)}
-              data-testid={`tab-${item.id}`}
-            >
-              <span className="jp">{item.japanese}</span>
-              <span className="en">{item.label}</span>
-            </button>
-          ))}
-        </nav>
+
+        <button
+          type="button"
+          className="active-project"
+          onClick={() => go('project')}
+          title={project ? `${project.name} · ${project.rows.length} 行 · X ${project.features.length}` : 'プロジェクト未読込'}
+          data-testid="active-project"
+        >
+          <span className="active-project-label">Active Project</span>
+          <b>{project?.name ?? 'プロジェクト未読込'}</b>
+          {project ? (
+            <span className="active-project-meta">
+              {project.rows.length} 行 · X {project.features.length}
+            </span>
+          ) : null}
+        </button>
+
         <div className="topbar-actions">
           <button
             type="button"
@@ -192,107 +307,44 @@ export default function App() {
               </svg>
             )}
           </button>
-          <div className="menu-wrap" ref={menuRef}>
-            <button
-              type="button"
-              className="icon-btn"
-              aria-label="メニュー"
-              aria-expanded={menuOpen}
-              onClick={() => {
-                setConfirmReset(false);
-                setMenuOpen((open) => !open);
-              }}
-              data-testid="kebab-button"
-            >
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
-                <circle cx="12" cy="5" r="1.7" />
-                <circle cx="12" cy="12" r="1.7" />
-                <circle cx="12" cy="19" r="1.7" />
-              </svg>
-            </button>
-            {menuOpen ? (
-              <div className="menu" role="menu" data-testid="kebab-menu">
-                <div className="menu-group">スタジオ</div>
-                {TOOLS.map((item) => (
-                  <button key={item.id} type="button" role="menuitem" onClick={() => go(item.id)}>
-                    <span className="menu-jp">{item.japanese}</span>
-                    <span>{item.label}</span>
-                  </button>
-                ))}
-                <div className="menu-sep" />
-                <div className="menu-group">AI</div>
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    setConnectionOpen(true);
-                  }}
-                >
-                  <span className="menu-jp">接続</span>
-                  <span>AI 接続設定</span>
-                </button>
-                <div className="menu-sep" />
-                <div className="menu-group">データ</div>
-                <div className="menu-note">保存先: {storageLabel}</div>
-                {confirmReset ? (
-                  <button
-                    type="button"
-                    role="menuitem"
-                    className="menu-danger"
-                    onClick={() => {
-                      setConfirmReset(false);
-                      setMenuOpen(false);
-                      void resetAll();
-                    }}
-                  >
-                    <span className="menu-jp">実行</span>
-                    <span>すべてのプロジェクトを初期化する</span>
-                  </button>
-                ) : (
-                  <button type="button" role="menuitem" className="menu-danger" onClick={() => setConfirmReset(true)}>
-                    <span className="menu-jp">初期化</span>
-                    <span>保存データを初期化</span>
-                  </button>
-                )}
-                <div className="menu-sep" />
-                <div className="menu-group">HD2Lab</div>
-                <a href="https://hyangdan2.github.io/" role="menuitem" target="_blank" rel="noreferrer">
-                  <span className="menu-jp">HQ</span>
-                  <span>HD2Lab Web-HQ</span>
-                </a>
-                <a href="https://hyangdan2.github.io/ApplicationHub/" role="menuitem" target="_blank" rel="noreferrer">
-                  <span className="menu-jp">Hub</span>
-                  <span>ApplicationHub</span>
-                </a>
-                <a href="https://github.com/HyangDan2/ADOP0002" role="menuitem" target="_blank" rel="noreferrer">
-                  <span className="menu-jp">GitHub</span>
-                  <span>GitHub リポジトリ</span>
-                </a>
-              </div>
-            ) : null}
-          </div>
+          <button
+            type="button"
+            className="icon-btn"
+            aria-label="全体設定"
+            title="Global Settings"
+            onClick={() => setSettingsOpen(true)}
+            data-testid="global-settings-button"
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7">
+              <circle cx="12" cy="12" r="3.2" />
+              <path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.03 1.56V21a2 2 0 1 1-4 0v-.09A1.7 1.7 0 0 0 8.9 19.3a1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.56-1.03H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.7 8.9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1.03-1.56V3a2 2 0 1 1 4 0v.09A1.7 1.7 0 0 0 15.1 4.7a1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.4 9v.09A1.7 1.7 0 0 0 20.96 10H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1Z" />
+            </svg>
+          </button>
         </div>
       </header>
 
       <div className="app-body">
+        <WorkspaceDrawer
+          open={drawerOpen}
+          pinned={drawerPinned}
+          current={page.id}
+          onNavigate={go}
+          onClose={() => setDrawerOpen(false)}
+          onTogglePin={togglePin}
+        />
+
         <main className="workspace">
           <div className="tool-head">
             <div className="tool-head-text">
               <h1>
-                <span className="jp">{tool.japanese}</span>
-                <span>{tool.label}</span>
-                <Badge tone="soft">Phase 2</Badge>
+                <span className="jp">{page.japanese}</span>
+                <span>{page.label}</span>
               </h1>
-              <p>{tool.longDescription}</p>
-            </div>
-            <div className="head-actions">
-              <Badge>ブラウザ完結</Badge>
-              {project ? <Badge>{project.features.length} X → {project.target.name}</Badge> : null}
+              <p>{page.longDescription}</p>
             </div>
           </div>
 
-          <div className="tool-view" key={tool.id}>
+          <div className="tool-view" key={page.id}>
             {status === 'loading' ? (
               <div className="tool-body">
                 <div className="loading-pane">プロジェクトを読み込んでいます…</div>
@@ -315,6 +367,7 @@ export default function App() {
                 <span className="sep" aria-hidden="true" />
                 <span>{project.rows.length} 行</span>
                 <span>X {project.features.length}</span>
+                <span>{registry.versions.length} モデル</span>
                 {champion ? (
                   <span className="ok">
                     {champion.label} · RMSE {formatMetric(champion.test.rmse)} · R² {formatMetric(champion.test.r2, 3)}
@@ -322,7 +375,11 @@ export default function App() {
                 ) : (
                   <span>未学習</span>
                 )}
-                {run ? <span className="calc-time">第 {run.round} 回 · {run.elapsedMs.toFixed(0)} ms</span> : null}
+                {run ? (
+                  <span className="calc-time">
+                    第 {run.round} 回 · {run.elapsedMs.toFixed(0)} ms
+                  </span>
+                ) : null}
               </>
             ) : null}
             <span className="status-right">
@@ -341,6 +398,15 @@ export default function App() {
       </div>
 
       {connectionOpen ? <ConnectionSettingsModal onClose={() => setConnectionOpen(false)} /> : null}
+
+      {settingsOpen ? (
+        <GlobalSettings
+          onClose={() => setSettingsOpen(false)}
+          theme={theme}
+          onToggleTheme={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+          onOpenConnection={() => setConnectionOpen(true)}
+        />
+      ) : null}
 
       {toast ? (
         <div className="toast" role="status">

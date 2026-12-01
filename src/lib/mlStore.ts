@@ -11,6 +11,8 @@
 
 import { validateProject, projectSummary, newId, nowIso } from '../engine/ml/schema';
 import type { HistoryPoint } from '../engine/ml/history';
+import type { ModelRegistry, TrainingRecord } from '../engine/ml/registry';
+import type { DatasetRevision, SchemaRevision } from '../engine/ml/revisions';
 import type {
   EvolutionEntry,
   MlProject,
@@ -222,6 +224,36 @@ function historyKey(projectId: string): string {
   return `history:${projectId}`;
 }
 
+function registryKey(projectId: string): string {
+  return `registry:${projectId}`;
+}
+
+function runsKey(projectId: string): string {
+  return `runs:${projectId}`;
+}
+
+function schemaRevisionsKey(projectId: string): string {
+  return `schema-revisions:${projectId}`;
+}
+
+function datasetRevisionsKey(projectId: string): string {
+  return `dataset-revisions:${projectId}`;
+}
+
+function retrainPolicyKey(projectId: string): string {
+  return `retrain-policy:${projectId}`;
+}
+
+function trainingConfigKey(projectId: string): string {
+  return `training-config:${projectId}`;
+}
+
+export interface StoredTrainingConfig {
+  algorithms: string[];
+  folds: number;
+  holdout: number;
+}
+
 export const mlStore = {
   async driverKind(): Promise<DriverKind> {
     return (await resolveDriver()).kind;
@@ -257,6 +289,12 @@ export const mlStore = {
     await driver.remove('meta', runKey(id));
     await driver.remove('meta', evolutionKey(id));
     await driver.remove('meta', historyKey(id));
+    await driver.remove('meta', registryKey(id));
+    await driver.remove('meta', runsKey(id));
+    await driver.remove('meta', schemaRevisionsKey(id));
+    await driver.remove('meta', datasetRevisionsKey(id));
+    await driver.remove('meta', retrainPolicyKey(id));
+    await driver.remove('meta', trainingConfigKey(id));
     const snapshots = await driver.readAll<Snapshot>('snapshots');
     for (const snapshot of snapshots) {
       if (snapshot && snapshot.projectId === id) await driver.remove('snapshots', snapshot.id);
@@ -291,6 +329,93 @@ export const mlStore = {
     await driver.remove('meta', runKey(projectId));
     await driver.remove('meta', evolutionKey(projectId));
     await driver.remove('meta', historyKey(projectId));
+  },
+
+  /** WO-02: model versions, champion trail and the training history list. */
+  async loadRegistry(projectId: string): Promise<ModelRegistry> {
+    const driver = await resolveDriver();
+    const stored = await driver.read<ModelRegistry>('meta', registryKey(projectId));
+    if (!stored || !Array.isArray(stored.versions)) {
+      return { versions: [], championVersionId: null, trail: [] };
+    }
+    return {
+      versions: stored.versions,
+      championVersionId: stored.championVersionId ?? null,
+      trail: Array.isArray(stored.trail) ? stored.trail : [],
+    };
+  },
+
+  async saveRegistry(projectId: string, registry: ModelRegistry): Promise<void> {
+    const driver = await resolveDriver();
+    await driver.write('meta', registryKey(projectId), clone(registry));
+  },
+
+  async loadTrainingRecords(projectId: string): Promise<TrainingRecord[]> {
+    const driver = await resolveDriver();
+    const stored = await driver.read<TrainingRecord[]>('meta', runsKey(projectId));
+    return Array.isArray(stored) ? stored : [];
+  },
+
+  async saveTrainingRecords(projectId: string, records: TrainingRecord[]): Promise<void> {
+    const driver = await resolveDriver();
+    await driver.write('meta', runsKey(projectId), clone(records));
+  },
+
+  async loadSchemaRevisions(projectId: string): Promise<SchemaRevision[]> {
+    const driver = await resolveDriver();
+    const stored = await driver.read<SchemaRevision[]>('meta', schemaRevisionsKey(projectId));
+    return Array.isArray(stored) ? stored : [];
+  },
+
+  async saveSchemaRevisions(projectId: string, revisions: SchemaRevision[]): Promise<void> {
+    const driver = await resolveDriver();
+    await driver.write('meta', schemaRevisionsKey(projectId), clone(revisions));
+  },
+
+  async loadDatasetRevisions(projectId: string): Promise<DatasetRevision[]> {
+    const driver = await resolveDriver();
+    const stored = await driver.read<DatasetRevision[]>('meta', datasetRevisionsKey(projectId));
+    return Array.isArray(stored) ? stored : [];
+  },
+
+  async saveDatasetRevisions(projectId: string, revisions: DatasetRevision[]): Promise<void> {
+    const driver = await resolveDriver();
+    await driver.write('meta', datasetRevisionsKey(projectId), clone(revisions));
+  },
+
+  async loadRetrainPolicy(projectId: string): Promise<'auto' | 'manual'> {
+    const driver = await resolveDriver();
+    const stored = await driver.read<string>('meta', retrainPolicyKey(projectId));
+    return stored === 'manual' ? 'manual' : 'auto';
+  },
+
+  async saveRetrainPolicy(projectId: string, policy: 'auto' | 'manual'): Promise<void> {
+    const driver = await resolveDriver();
+    await driver.write('meta', retrainPolicyKey(projectId), policy);
+  },
+
+  async loadTrainingConfig(projectId: string): Promise<StoredTrainingConfig | undefined> {
+    const driver = await resolveDriver();
+    const stored = await driver.read<StoredTrainingConfig>('meta', trainingConfigKey(projectId));
+    if (!stored || !Array.isArray(stored.algorithms)) return undefined;
+    return stored;
+  },
+
+  async saveTrainingConfig(projectId: string, config: StoredTrainingConfig): Promise<void> {
+    const driver = await resolveDriver();
+    await driver.write('meta', trainingConfigKey(projectId), clone(config));
+  },
+
+  async getSnapshot(id: string): Promise<Snapshot | undefined> {
+    const driver = await resolveDriver();
+    return driver.read<Snapshot>('snapshots', id);
+  },
+
+  async renameSnapshot(id: string, label: string): Promise<void> {
+    const driver = await resolveDriver();
+    const snapshot = await driver.read<Snapshot>('snapshots', id);
+    if (!snapshot) return;
+    await driver.write('snapshots', id, { ...snapshot, label });
   },
 
   /** Phase 2: per-round, per-algorithm scores for the evolution chart. */
@@ -360,6 +485,17 @@ export const mlStore = {
     await driver.clear('projects');
     await driver.clear('snapshots');
     await driver.clear('meta');
+  },
+
+  /** Delete every derived document for a project (models, runs, revisions). */
+  async deleteProjectArtifacts(projectId: string): Promise<void> {
+    const driver = await resolveDriver();
+    await driver.remove('meta', registryKey(projectId));
+    await driver.remove('meta', runsKey(projectId));
+    await driver.remove('meta', schemaRevisionsKey(projectId));
+    await driver.remove('meta', datasetRevisionsKey(projectId));
+    await driver.remove('meta', retrainPolicyKey(projectId));
+    await driver.remove('meta', trainingConfigKey(projectId));
   },
 };
 

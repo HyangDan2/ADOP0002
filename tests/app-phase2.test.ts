@@ -28,7 +28,7 @@ async function settle(times = 5, delay = 30) {
   }
 }
 
-async function mount(hash = '#/dashboard') {
+async function mount(hash = '#/overview') {
   window.location.hash = hash;
   container = document.createElement('div');
   document.body.appendChild(container);
@@ -126,25 +126,26 @@ describe('Phase 2 Visual Research Center', () => {
   it('renders VIS-01…VIS-06 from a real run and answers a what-if change', async () => {
     await mount();
 
-    await click('create-sample');
-    await go('#/data');
+    await go('#/dataset');
     await click('generate-rows');
     await waitForText('200 行', 40_000);
 
-    await go('#/arena');
+    await go('#/training');
     await click('train-button');
     await waitForText('チャンピオン更新', 90_000);
 
     // ── The research shell ────────────────────────────────────────────────
-    await go('#/dashboard');
-    await waitForText('Visual Research Center');
-    for (const tab of ['overview', 'arena', 'evolution', 'sensitivity', 'landscape', 'diagnostics', 'whatif']) {
-      expect(byTestId(`research-tab-${tab}`), `missing tab ${tab}`).not.toBeNull();
+    // WO-06: the detailed charts moved out of the dashboard into Research;
+    // the drawer is now the only navigation strip.
+    for (const page of ['research-overview', 'arena', 'evolution', 'sensitivity', 'landscape', 'diagnostics', 'whatif']) {
+      expect(byTestId(`tab-${page}`), `missing drawer destination ${page}`).not.toBeNull();
     }
+    await go('#/research/overview');
+    await waitForText('研究概観');
     expect(byTestId('global-champion')?.textContent?.length).toBeGreaterThan(2);
 
     // ── VIS-01 Model Arena ────────────────────────────────────────────────
-    await click('research-tab-arena');
+    await go('#/research/arena');
     await waitForElement('vis-arena-bars-bar-boosting');
     expect(byTestId('vis-arena-bars-bar-linear')).not.toBeNull();
     expect(byTestId('vis-arena-detail')).not.toBeNull();
@@ -158,7 +159,7 @@ describe('Phase 2 Visual Research Center', () => {
     await click('viz-seg-rmse');
 
     // ── VIS-02 Model Evolution ────────────────────────────────────────────
-    await click('research-tab-evolution');
+    await go('#/research/evolution');
     await waitForElement('vis-evolution-lines');
     expect(byTestId('vis-improve-boosting')).not.toBeNull();
     expect(byTestId('vis-evolution-legend-linear')).not.toBeNull();
@@ -166,7 +167,7 @@ describe('Phase 2 Visual Research Center', () => {
     await click('vis-evolution-legend-linear');
 
     // ── VIS-03 Cost Sensitivity ───────────────────────────────────────────
-    await click('research-tab-sensitivity');
+    await go('#/research/sensitivity');
     await waitForElement('vis-perm-bars-bar-part_type');
     expect(byTestId('vis-sensitivity-importance')?.textContent).toContain('Permutation Importance');
     expect(byTestId('vis-pdp-plot')).not.toBeNull();
@@ -178,7 +179,7 @@ describe('Phase 2 Visual Research Center', () => {
     expect(pdpText).toContain('machining_hours');
 
     // ── VIS-04 Cost Landscape ─────────────────────────────────────────────
-    await click('research-tab-landscape');
+    await go('#/research/landscape');
     await waitForElement('vis-heatmap-svg');
     expect(byTestId('vis-surface3d-svg')).not.toBeNull();
     expect(byTestId('vis-landscape-fixed')).not.toBeNull();
@@ -188,7 +189,7 @@ describe('Phase 2 Visual Research Center', () => {
     expect(byTestId('vis-heatmap-svg')?.querySelectorAll('rect').length).toBeGreaterThan(50);
 
     // ── VIS-05 Diagnostics ────────────────────────────────────────────────
-    await click('research-tab-diagnostics');
+    await go('#/research/diagnostics');
     await waitForElement('vis-diag-scatter-svg');
     expect(byTestId('vis-diag-residual-svg')).not.toBeNull();
     expect(byTestId('vis-diag-histogram-svg')).not.toBeNull();
@@ -196,7 +197,7 @@ describe('Phase 2 Visual Research Center', () => {
     expect(byTestId('vis-diagnostics-summary')?.textContent).toContain('残差');
 
     // ── VIS-06 What-if ────────────────────────────────────────────────────
-    await click('research-tab-whatif');
+    await go('#/research/whatif');
     await waitForElement('whatif-value');
     const first = byTestId('whatif-value')?.textContent ?? '';
     expect(first).not.toContain('—');
@@ -216,11 +217,11 @@ describe('Phase 2 Visual Research Center', () => {
     expect(deltaText).toContain('基準 1');
 
     // ── A second round fills the evolution curve ──────────────────────────
-    await go('#/data');
+    await go('#/dataset');
     await click('count-50');
     await click('generate-rows');
     await waitForText('250 行', 40_000);
-    await go('#/dashboard');
+    await go('#/research/overview');
     await waitForElement('evolution-row-2', 90_000);
 
     // ── F-01: the overview names the model behind each score ──────────────
@@ -229,7 +230,7 @@ describe('Phase 2 Visual Research Center', () => {
     expect(footNote).toContain('再採点');
     expect(byTestId('leaderboard')?.textContent).toContain('今回の学習で再トレーニングした候補');
 
-    await click('research-tab-evolution');
+    await go('#/research/evolution');
     await waitForElement('vis-evolution-lines');
     expect(byTestId('vis-evolution')?.textContent).toContain('2 ラウンド');
 

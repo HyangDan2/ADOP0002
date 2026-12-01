@@ -38,7 +38,11 @@ describe('F-03 local timestamp formatting', () => {
 
 describe('F-03 the ML screens format instead of slicing', () => {
   const screens = [
-    'src/tools/ml/DataTool.tsx',
+    'src/tools/ml/DatasetTool.tsx',
+    'src/tools/ml/ProjectTool.tsx',
+    'src/tools/ml/RegistryTool.tsx',
+    'src/tools/ml/HistoryTool.tsx',
+    'src/tools/ml/SnapshotsTool.tsx',
     'src/tools/ml/PredictTool.tsx',
     'src/tools/ml/InsightsTool.tsx',
   ];
