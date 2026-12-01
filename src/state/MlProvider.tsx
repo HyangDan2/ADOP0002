@@ -295,6 +295,7 @@ export function MlProvider({ children }: { children: ReactNode }) {
   const trainingConfigRef = useRef<TrainingConfig>(DEFAULT_TRAINING_CONFIG);
   const snapshotsRef = useRef<Snapshot[]>([]);
   const toastTimer = useRef<number | null>(null);
+  const mountedRef = useRef(true);
 
   const notify = useCallback((message: string) => {
     setToast(message);
@@ -522,7 +523,9 @@ export function MlProvider({ children }: { children: ReactNode }) {
   }, [loadDerived]);
 
   useEffect(() => {
+    mountedRef.current = true;
     return () => {
+      mountedRef.current = false;
       if (toastTimer.current) window.clearTimeout(toastTimer.current);
     };
   }, []);
@@ -983,6 +986,7 @@ export function MlProvider({ children }: { children: ReactNode }) {
       }
       setTraining({ active: true, done: 0, total: algorithms.length, algorithm: null, phase: 'fit' });
       await tick();
+      if (!mountedRef.current) return;
 
       const prepared = prepareBenchmark(current, { seed: current.seed, folds, holdout, algorithms });
       if (!prepared) {
@@ -998,15 +1002,18 @@ export function MlProvider({ children }: { children: ReactNode }) {
       for (const [index, algorithm] of algorithms.entries()) {
         setTraining({ active: true, done: index, total: algorithms.length, algorithm, phase: 'fit' });
         await tick();
+        if (!mountedRef.current) return;
         const trained = trainAlgorithm(current, prepared, algorithm, index);
         results.push(trained.result);
         if (trained.champion) champions[algorithm] = trained.champion;
         setTraining({ active: true, done: index + 1, total: algorithms.length, algorithm, phase: 'cv' });
         await tick();
+        if (!mountedRef.current) return;
       }
 
       setTraining({ active: true, done: algorithms.length, total: algorithms.length, algorithm: null, phase: 'promote' });
       await tick();
+      if (!mountedRef.current) return;
       const round = (runRef.current?.round ?? 0) + 1;
       const completed = finalizeRun(current, prepared, results, champions, {
         round,

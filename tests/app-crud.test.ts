@@ -38,6 +38,13 @@ async function mount(hash = '#/overview') {
     root.render(createElement(MlProvider, null, createElement(App)));
   });
   await settle(8, 40);
+  // These gates inspect CRUD state, not retraining. Manual policy keeps a fit
+  // from running underneath a DOM assertion (the training gates start it
+  // explicitly), which would make timing part of the test.
+  await click('global-settings-button');
+  await click('policy-manual');
+  await click('settings-close');
+  await settle(2, 30);
 }
 
 async function go(hash: string) {
@@ -233,6 +240,12 @@ describe('UAT Gate 2 — schema CRUD', () => {
     await settle(2);
     expect(byTestId('schema-impact')?.textContent).toContain('失われる行');
 
+    const applyBtn = (await waitForElement('apply-schema')) as HTMLButtonElement;
+    if (applyBtn.disabled) {
+      throw new Error(
+        `apply-schema disabled. impact=${byTestId('schema-impact')?.textContent ?? ''} errors=${byTestId('schema-errors')?.textContent ?? ''} rows=${byTestId('variable-rows')?.textContent ?? ''}`,
+      );
+    }
     await click('apply-schema');
     await waitForElement('confirm-dialog');
     await click('confirm-accept');
