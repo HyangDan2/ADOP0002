@@ -229,7 +229,10 @@ export function OverviewView() {
         </Panel>
       </div>
 
-      <Panel title="再学習の履歴" subtitle="候補が現行チャンピオンを上回ったときだけ昇格します。">
+      <Panel
+        title="再学習の履歴"
+        subtitle="候補が現行チャンピオンを上回ったときだけ昇格します。読み込み直後の最初の再学習は現行モデルを再採点できないため、新しい最良モデルを採用します（その回は「昇格」として記録されます）。"
+      >
         <div className="ml-table-scroll">
           <table className="ml-table">
             <thead>
