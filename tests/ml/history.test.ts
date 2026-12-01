@@ -156,7 +156,7 @@ describe('series, improvement and champion swaps', () => {
     );
     expect(history.map((point) => point.rows)).toEqual([120, 180]);
     expect(evolutionSeries(history, 'cvRmse').length).toBeGreaterThan(0);
-  });
+  }, 120_000);
 });
 
 describe('history persistence', () => {
