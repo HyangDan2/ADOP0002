@@ -35,7 +35,7 @@ function coerce(spec: FeatureSpec, raw: string | number | undefined): number | s
  * shown next to every algorithm still fitted in this session.
  */
 export function WhatIfView() {
-  const { project, run, predict, predictAll, canPredict, notify } = useMl();
+  const { project, run, predict, predictAll, canPredict, notify, train, training } = useMl();
   const [values, setValues] = useState<Record<string, string | number>>({});
   const [baselines, setBaselines] = useState<WhatIfBaseline[]>([]);
   const [baselineId, setBaselineId] = useState<string | null>(null);
@@ -70,8 +70,9 @@ export function WhatIfView() {
   /** The value as typed, so clamping does not eat a keystroke while typing. */
   const shown = (spec: FeatureSpec): string => {
     const raw = values[spec.id];
-    if (raw !== undefined && raw !== '') return String(raw);
-    return String(effective[spec.id] ?? '');
+    // An empty field stays empty while the user retypes; only a missing entry
+    // falls back to the coerced default.
+    return raw !== undefined ? String(raw) : String(effective[spec.id] ?? '');
   };
 
   const prediction = useMemo(() => (canPredict ? predict(effective) : null), [canPredict, predict, effective]);
@@ -222,7 +223,20 @@ export function WhatIfView() {
                   95% 予測区間 {formatMetric(prediction.lower, 1)} – {formatMetric(prediction.upper, 1)} {unit}
                 </span>
               ) : (
-                <span className="ml-interval">このセッションに学習済みモデルがありません（保存済みサマリーのみ）。再学習してください。</span>
+                <>
+                  <span className="ml-interval">
+                    このセッションに学習済みモデルがありません（保存済みサマリーのみ）。再学習すると試算できます。
+                  </span>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    onClick={() => void train()}
+                    disabled={training.active || project.rows.length < 12}
+                    data-testid="whatif-retrain"
+                  >
+                    {training.active ? '学習中…' : '再学習して試算する'}
+                  </button>
+                </>
               )}
             </div>
             <div className="viz-whatif-delta" data-testid="whatif-delta">
