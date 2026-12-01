@@ -54,39 +54,36 @@
 
 .app-body { display: flex; align-items: stretch; }
 
+/* One shape at every width: the drawer overlays the workspace instead of
+   taking a column, and the hamburger is the only way in. */
 .ws-drawer {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  background: color-mix(in srgb, var(--panel) 92%, transparent);
-  border-right: 1px solid var(--border);
-}
-
-.ws-drawer.pinned {
-  position: relative;
-  flex: 0 0 276px;
-  width: 276px;
-  height: calc(100dvh - var(--topbar-h));
-  position: sticky;
-  top: var(--topbar-h);
-  align-self: flex-start;
-}
-
-.ws-drawer.pinned.closed { display: none; }
-
-.ws-drawer.floating {
   position: fixed;
   top: var(--topbar-h);
   bottom: 0;
   left: 0;
   z-index: 60;
   width: min(88vw, 330px);
-  transform: translateX(-104%);
-  transition: transform 0.22s ease;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--panel);
+  border-right: 1px solid var(--border);
   box-shadow: var(--shadow);
+  transform: translateX(-104%);
+  visibility: hidden;
+  transition: transform 0.22s ease, visibility 0s linear 0.22s;
 }
-.ws-drawer.floating.open { transform: translateX(0); }
-.ws-drawer.floating.closed { pointer-events: none; }
+
+.ws-drawer.open {
+  transform: translateX(0);
+  visibility: visible;
+  transition: transform 0.22s ease;
+}
+
+.ws-drawer.closed { pointer-events: none; }
+
+/* The page behind an open overlay stays put. */
+body.drawer-open { overflow: hidden; }
 
 .ws-scrim {
   position: fixed;
@@ -97,6 +94,12 @@
   background: rgba(10, 16, 12, 0.36);
   backdrop-filter: blur(1px);
   cursor: pointer;
+  animation: ws-scrim-in 0.18s ease both;
+}
+
+@keyframes ws-scrim-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
 
 .ws-drawer-head {
@@ -116,9 +119,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.ws-close { display: none; }
-.ws-drawer.floating .ws-close { display: inline-flex; }
-.ws-drawer.floating .ws-pin { display: none; }
+.ws-close { flex: 0 0 auto; }
 
 .ws-nav {
   flex: 1 1 auto;
@@ -200,10 +201,6 @@
 }
 .ws-drawer-foot .btn { justify-content: center; }
 .ws-rev-note { font-size: 9.5px; color: var(--muted); text-align: center; }
-
-@media (max-width: 1023px) {
-  .ws-drawer.pinned { display: none; }
-}
 
 /* ---------------------------- master–detail -------------------------- */
 

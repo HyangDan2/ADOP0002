@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Emblem } from './components/Emblem';
 import { ConnectionSettingsModal } from './components/ConnectionSettingsModal';
 import { GlobalSettings } from './components/GlobalSettings';
@@ -22,7 +22,9 @@ import { timeAgo } from './lib/format';
 
 type Theme = 'dark' | 'light';
 const THEME_KEY = 'adop0002.theme';
-const DRAWER_KEY = 'adop0002.drawer';
+// The drawer used to remember a desktop pin. It is an overlay now, so the key is
+// only cleaned up.
+const LEGACY_PIN_KEY = 'adop0002.drawer';
 
 function initialTheme(): Theme {
   try {
@@ -32,15 +34,6 @@ function initialTheme(): Theme {
     /* storage unavailable */
   }
   return 'light';
-}
-
-function initialPinned(): boolean {
-  try {
-    if (localStorage.getItem(DRAWER_KEY) === 'collapsed') return false;
-  } catch {
-    /* storage unavailable */
-  }
-  return typeof window === 'undefined' ? true : window.innerWidth >= 1024;
 }
 
 const SAVE_LABEL: Record<string, string> = {
@@ -64,8 +57,9 @@ const RESEARCH_VIEWS: Partial<Record<PageId, ResearchView>> = {
 export default function App() {
   const [page, setPage] = useState<PageMeta>(() => pageFromHash(window.location.hash));
   const [theme, setTheme] = useState<Theme>(initialTheme);
-  const [drawerPinned, setDrawerPinned] = useState<boolean>(initialPinned);
-  const [drawerOpen, setDrawerOpen] = useState<boolean>(initialPinned);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const drawerToggleRef = useRef<HTMLButtonElement | null>(null);
+  const drawerWasOpen = useRef(false);
   const [connectionOpen, setConnectionOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [engineLabel, setEngineLabel] = useState('ローカル');
@@ -140,69 +134,46 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (!drawerPinned) return;
-    setDrawerOpen(true);
     try {
-      localStorage.setItem(DRAWER_KEY, 'pinned');
+      localStorage.removeItem(LEGACY_PIN_KEY);
     } catch {
       /* storage unavailable */
     }
-  }, [drawerPinned]);
+  }, []);
 
   useEffect(() => {
-    const onResize = () => {
-      if (window.innerWidth < 1024 && drawerPinned) {
-        // A narrow window cannot spare the column; the drawer floats instead.
-        setDrawerOpen(false);
-      }
-    };
-    window.addEventListener('resize', onResize);
-    return () => window.removeEventListener('resize', onResize);
-  }, [drawerPinned]);
+    if (drawerOpen) {
+      drawerWasOpen.current = true;
+      // The overlay owns the window while it is open; the page behind it must
+      // not scroll away under a backdrop it cannot see through.
+      document.body.classList.add('drawer-open');
+      return () => document.body.classList.remove('drawer-open');
+    }
+    document.body.classList.remove('drawer-open');
+    if (drawerWasOpen.current) {
+      drawerWasOpen.current = false;
+      drawerToggleRef.current?.focus();
+    }
+    return undefined;
+  }, [drawerOpen]);
 
   useEffect(() => {
+    if (!drawerOpen) return undefined;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && drawerOpen && !drawerPinned) setDrawerOpen(false);
+      if (event.key === 'Escape') setDrawerOpen(false);
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [drawerOpen, drawerPinned]);
+  }, [drawerOpen]);
 
   const go = (id: PageId) => {
     const hash = PAGES.find((entry) => entry.id === id)?.hash ?? '#/overview';
     window.location.hash = hash;
     setPage(pageFromHash(hash));
-    if (!drawerPinned) setDrawerOpen(false);
+    setDrawerOpen(false);
   };
 
-  const toggleDrawer = () => {
-    if (drawerPinned) {
-      setDrawerPinned(false);
-      setDrawerOpen(false);
-      try {
-        localStorage.setItem(DRAWER_KEY, 'collapsed');
-      } catch {
-        /* storage unavailable */
-      }
-      return;
-    }
-    setDrawerOpen((open) => !open);
-  };
-
-  const togglePin = () => {
-    if (drawerPinned) {
-      setDrawerPinned(false);
-      setDrawerOpen(false);
-      try {
-        localStorage.setItem(DRAWER_KEY, 'collapsed');
-      } catch {
-        /* storage unavailable */
-      }
-    } else {
-      setDrawerPinned(true);
-      setDrawerOpen(true);
-    }
-  };
+  const toggleDrawer = () => setDrawerOpen((open) => !open);
 
   const champion = run?.operational ?? null;
   const researchView = RESEARCH_VIEWS[page.id];
@@ -232,13 +203,15 @@ export default function App() {
   );
 
   return (
-    <div className={`app-shell ${drawerPinned ? 'with-drawer' : ''}`}>
+    <div className="app-shell">
       <header className="topbar">
         <button
           type="button"
+          ref={drawerToggleRef}
           className="icon-btn drawer-toggle"
           aria-label={drawerOpen ? 'ワークスペースを閉じる' : 'ワークスペースを開く'}
           aria-expanded={drawerOpen}
+          aria-controls="workspace-drawer"
           onClick={toggleDrawer}
           data-testid="drawer-toggle"
         >
@@ -324,16 +297,9 @@ export default function App() {
       </header>
 
       <div className="app-body">
-        <WorkspaceDrawer
-          open={drawerOpen}
-          pinned={drawerPinned}
-          current={page.id}
-          onNavigate={go}
-          onClose={() => setDrawerOpen(false)}
-          onTogglePin={togglePin}
-        />
+        <WorkspaceDrawer open={drawerOpen} current={page.id} onNavigate={go} onClose={() => setDrawerOpen(false)} />
 
-        <main className="workspace">
+        <main className="workspace" inert={drawerOpen || undefined}>
           <div className="tool-head">
             <div className="tool-head-text">
               <h1>

@@ -138,23 +138,48 @@ afterEach(async () => {
 });
 
 describe('UAT Gate 7 — shell and workspace drawer', () => {
-  it('collapses, floats, and closes after choosing a destination', async () => {
+  it('starts closed as an overlay and closes on the scrim, the close button, Escape and a destination', async () => {
     await mount();
-    const drawer = byTestId('workspace-drawer')!;
-    expect(drawer.className).toContain('pinned');
-    expect(drawer.className).toContain('open');
+    // The workspace keeps the full width: the drawer is never a column and
+    // there is no pin control to make it one.
+    const drawer = () => byTestId('workspace-drawer')!;
+    expect(drawer().className).toContain('closed');
+    expect(drawer().className).not.toContain('pinned');
+    expect(drawer().getAttribute('aria-hidden')).toBe('true');
+    expect(byTestId('drawer-scrim')).toBeNull();
+    expect(byTestId('drawer-pin')).toBeNull();
+    expect(byTestId('drawer-toggle')!.getAttribute('aria-expanded')).toBe('false');
 
+    // Hamburger → overlay + backdrop.
     await click('drawer-toggle');
-    expect(byTestId('workspace-drawer')!.className).toContain('closed');
-
-    await click('drawer-toggle');
-    const floating = byTestId('workspace-drawer')!;
-    expect(floating.className).toContain('floating');
-    expect(floating.className).toContain('open');
+    expect(drawer().className).toContain('open');
+    expect(drawer().getAttribute('aria-hidden')).toBe('false');
     expect(byTestId('drawer-scrim')).not.toBeNull();
+    expect(byTestId('drawer-toggle')!.getAttribute('aria-expanded')).toBe('true');
 
+    // Backdrop.
+    await click('drawer-scrim');
+    expect(drawer().className).toContain('closed');
+    expect(byTestId('drawer-scrim')).toBeNull();
+
+    // Close button.
+    await click('drawer-toggle');
+    await click('drawer-close');
+    expect(drawer().className).toContain('closed');
+
+    // Escape.
+    await click('drawer-toggle');
+    await act(async () => {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    });
+    await settle(1);
+    expect(drawer().className).toContain('closed');
+
+    // Choosing a destination navigates and closes.
+    await click('drawer-toggle');
     await click('tab-dataset');
-    expect(byTestId('workspace-drawer')!.className).toContain('closed');
+    expect(drawer().className).toContain('closed');
     expect(container.textContent).toContain('Dataset');
   });
 

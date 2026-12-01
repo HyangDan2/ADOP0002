@@ -7,7 +7,7 @@ destinations. Both are gone. The toolbar now has exactly six things:
 
 | Control | Test id | What it does |
 | --- | --- | --- |
-| Workspace drawer toggle | `drawer-toggle` | opens/closes the drawer; on desktop it collapses the pinned column |
+| Workspace drawer toggle | `drawer-toggle` | opens/closes the overlay drawer (hamburger, top left) |
 | Product identity | `.brand` | emblem + HD2Lab 白花館 + Auto-ML Studio, links to the overview |
 | Active project | `active-project` | project name, row count and variable count; opens the Project page |
 | Theme toggle | `theme-toggle` | 白磁 (light) / 墨影 (dark) |
@@ -27,10 +27,12 @@ Four sections, with counts where a population exists:
   Diagnostics, What-if, Prediction, AI Research
 - **STORAGE** — Snapshots (count)
 
-Behaviour: pinned on desktop (258 px column, collapsible, remembered in
-`adop0002.drawer`); overlay on mobile with a scrim; choosing a destination closes the
-overlay. Project creation, the sample project and Import are consolidated on the Project
-page, with a drawer shortcut that opens it.
+Behaviour: an overlay at every width. The drawer never takes a column — the workspace keeps
+the whole window — and the hamburger button in the top bar slides it in (330 px, or 88vw on
+a narrow window). A backdrop click, the close button, Escape, or choosing a destination
+closes it, and focus moves into the drawer on open and back to the hamburger on close.
+Project creation, the sample project and Import are consolidated on the Project page, with
+a drawer shortcut that opens it.
 
 ## 3. Master–detail (WO-05)
 

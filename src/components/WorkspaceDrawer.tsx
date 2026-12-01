@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import { useMl } from '../state/MlProvider';
 import { PAGES, SECTIONS, pagesBySection, type PageId } from '../adapters/registry';
 import { Emblem } from './Emblem';
@@ -6,19 +7,23 @@ import { Emblem } from './Emblem';
  * WO-04 — the workspace drawer.
  *
  * Four sections, every destination on one screen, a count beside the things
- * that have a countable population. On desktop it is pinned open and can be
- * collapsed; on mobile it is an overlay that closes as soon as a destination is
- * chosen.
+ * that have a countable population. It is an overlay at every width: the
+ * workspace keeps the whole window and the hamburger slides the drawer over
+ * it. A scrim click, the close button, Escape, or choosing a destination
+ * closes it.
  */
 export function WorkspaceDrawer(props: {
   open: boolean;
-  pinned: boolean;
   current: PageId;
   onNavigate: (id: PageId) => void;
   onClose: () => void;
-  onTogglePin: () => void;
 }) {
   const { project, projects, registry, trainingRecords, snapshots, schemaRevisions } = useMl();
+  const closeRef = useRef<HTMLButtonElement | null>(null);
+
+  useEffect(() => {
+    if (props.open) closeRef.current?.focus();
+  }, [props.open]);
 
   const counts: Partial<Record<PageId, number>> = {
     project: projects.length,
@@ -44,17 +49,21 @@ export function WorkspaceDrawer(props: {
 
   return (
     <>
-      {props.open && !props.pinned ? (
+      {props.open ? (
         <button
           type="button"
           className="ws-scrim"
           aria-label="ワークスペースを閉じる"
+          tabIndex={-1}
           onClick={props.onClose}
           data-testid="drawer-scrim"
         />
       ) : null}
       <aside
-        className={`ws-drawer ${props.open ? 'open' : 'closed'} ${props.pinned ? 'pinned' : 'floating'}`}
+        id="workspace-drawer"
+        className={`ws-drawer ${props.open ? 'open' : 'closed'}`}
+        role="dialog"
+        aria-modal={props.open ? 'true' : undefined}
         aria-label="ワークスペース"
         aria-hidden={!props.open}
         data-testid="workspace-drawer"
@@ -69,16 +78,7 @@ export function WorkspaceDrawer(props: {
           </div>
           <button
             type="button"
-            className="icon-btn tiny ws-pin"
-            aria-label={props.pinned ? 'ドロワーを折りたたむ' : 'ドロワーを固定する'}
-            title={props.pinned ? '折りたたむ / 固定を解除' : '固定して常に表示'}
-            onClick={props.onTogglePin}
-            data-testid="drawer-pin"
-          >
-            {props.pinned ? '⇤' : '⇥'}
-          </button>
-          <button
-            type="button"
+            ref={closeRef}
             className="icon-btn tiny ws-close"
             aria-label="ワークスペースを閉じる"
             onClick={props.onClose}
