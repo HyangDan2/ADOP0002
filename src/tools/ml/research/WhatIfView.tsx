@@ -3,12 +3,19 @@ import { useMl } from '../../../state/MlProvider';
 import { Badge, EmptyHint } from '../../../components/ui';
 import { Panel, formatMetric, formatSigned } from '../shared';
 import { defaultCategorical, defaultNumeric } from '../../../engine/ml/schema';
+import { holdoutRows, quantile } from '../../../engine/ml/viz';
 import type { FeatureSpec } from '../../../engine/ml/types';
 import { loadBaselines, newBaselineId, saveBaselines, type WhatIfBaseline } from '../../../lib/vizBaselines';
 import { ChartFrame, Glossary, HBarChart, HelpTip, colorForAlgorithm, fmt } from './vizKit';
 
 function specDefaults(spec: FeatureSpec): string | number {
   return spec.type === 'numeric' ? defaultNumeric(spec) : defaultCategorical(spec);
+}
+
+function modeOf(values: string[]): string {
+  const counts = new Map<string, number>();
+  for (const value of values) counts.set(value, (counts.get(value) ?? 0) + 1);
+  return [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? '';
 }
 
 function coerce(spec: FeatureSpec, raw: string | number | undefined): number | string {
@@ -36,13 +43,22 @@ export function WhatIfView() {
 
   useEffect(() => {
     if (!project) return;
+    const source = run ? holdoutRows(project, run) : project.rows;
     const next: Record<string, string | number> = {};
-    for (const spec of project.features) next[spec.id] = specDefaults(spec);
+    for (const spec of project.features) {
+      if (spec.type === 'categorical') {
+        const levels = source.map((row) => String(row.values[spec.id] ?? '')).filter(Boolean);
+        next[spec.id] = modeOf(levels) || spec.categories[0] || '';
+      } else {
+        const numbers = source.map((row) => Number(row.values[spec.id])).filter((value) => Number.isFinite(value));
+        next[spec.id] = numbers.length > 0 ? quantile(numbers, 0.5) : specDefaults(spec);
+      }
+    }
     setValues(next);
     setBaselines(loadBaselines(project.id));
     setBaselineId(null);
     setLabel('');
-  }, [project]);
+  }, [project, run]);
 
   const effective = useMemo(() => {
     if (!project) return {};

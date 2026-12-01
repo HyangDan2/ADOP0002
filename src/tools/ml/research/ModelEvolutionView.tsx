@@ -127,6 +127,9 @@ export function ModelEvolutionView() {
         <p className="ml-hint">
           縦線はチャンピオン交代（{swaps.length > 0 ? swaps.map((swap) => `第${swap.round}回 ${swap.toLabel}`).join(' / ') : 'まだ交代なし'}）。
           系統色は VIS-01 と同じ規則です。
+          {history.length < 2
+            ? ' いまは 1 ラウンドだけなので点が 1 つです。データを追加して再学習すると、行数に対する曲線になります。'
+            : ''}
         </p>
       </Panel>
 
