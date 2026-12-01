@@ -260,12 +260,12 @@ export function CostLandscapeView() {
                   <>
                     <input
                       type="number"
-                      value={Number(fixed[spec.id] ?? 0)}
+                      value={overrides[spec.id] !== undefined ? String(overrides[spec.id]) : String(fixed[spec.id] ?? '')}
                       step="any"
                       min={spec.min}
                       max={spec.max}
                       onChange={(event) =>
-                        setOverrides((current) => ({ ...current, [spec.id]: Number(event.target.value) }))
+                        setOverrides((current) => ({ ...current, [spec.id]: event.target.value }))
                       }
                       data-testid={`vis-fixed-${spec.id}`}
                     />
@@ -277,7 +277,7 @@ export function CostLandscapeView() {
                       step="any"
                       value={Number(fixed[spec.id] ?? 0)}
                       onChange={(event) =>
-                        setOverrides((current) => ({ ...current, [spec.id]: Number(event.target.value) }))
+                        setOverrides((current) => ({ ...current, [spec.id]: event.target.value }))
                       }
                       data-testid={`vis-fixed-range-${spec.id}`}
                     />

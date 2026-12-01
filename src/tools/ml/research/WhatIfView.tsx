@@ -67,6 +67,13 @@ export function WhatIfView() {
     return next;
   }, [project, values]);
 
+  /** The value as typed, so clamping does not eat a keystroke while typing. */
+  const shown = (spec: FeatureSpec): string => {
+    const raw = values[spec.id];
+    if (raw !== undefined && raw !== '') return String(raw);
+    return String(effective[spec.id] ?? '');
+  };
+
   const prediction = useMemo(() => (canPredict ? predict(effective) : null), [canPredict, predict, effective]);
   const allPredictions = useMemo(() => (canPredict ? predictAll(effective) : []), [canPredict, predictAll, effective]);
 
@@ -107,7 +114,7 @@ export function WhatIfView() {
 
   const unit = project.target.unit;
   const setValue = (spec: FeatureSpec, raw: string) => {
-    setValues((current) => ({ ...current, [spec.id]: spec.type === 'numeric' ? Number(raw) : raw }));
+    setValues((current) => ({ ...current, [spec.id]: spec.type === 'numeric' ? raw : raw }));
   };
 
   const saveBaseline = () => {
@@ -178,7 +185,7 @@ export function WhatIfView() {
                       min={spec.min}
                       max={spec.max}
                       step="any"
-                      value={Number(effective[spec.id] ?? 0)}
+                      value={shown(spec)}
                       onChange={(event) => setValue(spec, event.target.value)}
                       data-testid={`whatif-${spec.id}`}
                     />
