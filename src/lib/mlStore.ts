@@ -10,6 +10,7 @@
  */
 
 import { validateProject, projectSummary, newId, nowIso } from '../engine/ml/schema';
+import type { HistoryPoint } from '../engine/ml/history';
 import type {
   EvolutionEntry,
   MlProject,
@@ -217,6 +218,10 @@ function evolutionKey(projectId: string): string {
   return `evolution:${projectId}`;
 }
 
+function historyKey(projectId: string): string {
+  return `history:${projectId}`;
+}
+
 export const mlStore = {
   async driverKind(): Promise<DriverKind> {
     return (await resolveDriver()).kind;
@@ -251,6 +256,7 @@ export const mlStore = {
     await driver.remove('projects', id);
     await driver.remove('meta', runKey(id));
     await driver.remove('meta', evolutionKey(id));
+    await driver.remove('meta', historyKey(id));
     const snapshots = await driver.readAll<Snapshot>('snapshots');
     for (const snapshot of snapshots) {
       if (snapshot && snapshot.projectId === id) await driver.remove('snapshots', snapshot.id);
@@ -284,6 +290,19 @@ export const mlStore = {
     const driver = await resolveDriver();
     await driver.remove('meta', runKey(projectId));
     await driver.remove('meta', evolutionKey(projectId));
+    await driver.remove('meta', historyKey(projectId));
+  },
+
+  /** Phase 2: per-round, per-algorithm scores for the evolution chart. */
+  async saveHistory(projectId: string, points: HistoryPoint[]): Promise<void> {
+    const driver = await resolveDriver();
+    await driver.write('meta', historyKey(projectId), clone(points));
+  },
+
+  async loadHistory(projectId: string): Promise<HistoryPoint[]> {
+    const driver = await resolveDriver();
+    const points = await driver.read<HistoryPoint[]>('meta', historyKey(projectId));
+    return Array.isArray(points) ? points : [];
   },
 
   async saveEvolution(projectId: string, entries: EvolutionEntry[]): Promise<void> {

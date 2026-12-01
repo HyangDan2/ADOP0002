@@ -30,7 +30,7 @@ export const TOOLS: readonly ToolMeta[] = [
     label: 'Dashboard',
     tagline: 'いま一番よく当てるモデルは、どれか。',
     longDescription:
-      '学習結果の入口。グローバル／系統別チャンピオン、アルゴリズム・リーダーボード、実測 vs 予測、残差、再学習による性能推移をひとつの画面に集約します。',
+      'Visual Research Center。グローバル／系統別チャンピオンに加え、モデル・アリーナ（VIS-01）・モデルの進化（VIS-02）・コスト感受性（VIS-03）・コスト地形（VIS-04）・モデル診断（VIS-05）・What-if（VIS-06）を切り替えて、費用の関係とモデルの発展を実際の予測から読み取ります。',
   },
   {
     id: 'data',

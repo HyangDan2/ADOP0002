@@ -12,6 +12,13 @@ import { createSampleProject, generateMeasuredRows, type GenerationRegime } from
 import { coerceFeatureValue, newId, nowIso, rowsFromCsv, validateProject } from '../engine/ml/schema';
 import { prepareBenchmark, finalizeRun, trainAlgorithm } from '../engine/ml/trainer';
 import { finalizeRetraining } from '../engine/ml/retrain';
+import { predictOne } from '../engine/ml/viz';
+import {
+  historyFromEvolution,
+  historyPointFromRun,
+  upsertHistory,
+  type HistoryPoint,
+} from '../engine/ml/history';
 import type {
   AlgorithmId,
   DataRow,
@@ -53,6 +60,15 @@ export interface PredictionResult {
   contributions: Array<{ label: string; impact: number }>;
 }
 
+/** VIS-06: one specification scored by every model still fitted in this session. */
+export interface AlgorithmPrediction {
+  algorithmId: AlgorithmId;
+  label: string;
+  value: number;
+  residualSd: number;
+  isChampion: boolean;
+}
+
 interface MlContextValue {
   status: 'loading' | 'ready' | 'error';
   loadError: string | null;
@@ -61,6 +77,8 @@ interface MlContextValue {
   run: TrainingRun | null;
   summary: RunSummary | null;
   evolution: EvolutionEntry[];
+  /** Per-round, per-algorithm scores (Phase 2 evolution chart). */
+  history: HistoryPoint[];
   snapshots: Snapshot[];
   training: TrainingProgress;
   saveState: SaveState;
@@ -83,6 +101,8 @@ interface MlContextValue {
   clearRows: () => Promise<void>;
   train: (options?: { algorithms?: AlgorithmId[]; folds?: number; holdout?: number }) => Promise<void>;
   predict: (values: PredictInput) => PredictionResult | null;
+  /** Score one specification with every algorithm fitted in this session. */
+  predictAll: (values: PredictInput) => AlgorithmPrediction[];
   canPredict: boolean;
   saveSnapshot: (label: string) => Promise<void>;
   restoreSnapshot: (id: string) => Promise<void>;
@@ -165,6 +185,7 @@ export function MlProvider({ children }: { children: ReactNode }) {
   const [run, setRun] = useState<TrainingRun | null>(null);
   const [summary, setSummary] = useState<RunSummary | null>(null);
   const [evolution, setEvolutionState] = useState<EvolutionEntry[]>([]);
+  const [history, setHistoryState] = useState<HistoryPoint[]>([]);
   const [snapshots, setSnapshots] = useState<Snapshot[]>([]);
   const [training, setTraining] = useState<TrainingProgress>(IDLE_TRAINING);
   const [saveState, setSaveState] = useState<SaveState>('idle');
@@ -175,6 +196,7 @@ export function MlProvider({ children }: { children: ReactNode }) {
   const projectRef = useRef<MlProject | null>(null);
   const runRef = useRef<TrainingRun | null>(null);
   const evolutionRef = useRef<EvolutionEntry[]>([]);
+  const historyRef = useRef<HistoryPoint[]>([]);
   const toastTimer = useRef<number | null>(null);
 
   const notify = useCallback((message: string) => {
@@ -208,6 +230,8 @@ export function MlProvider({ children }: { children: ReactNode }) {
       runRef.current = null;
       evolutionRef.current = [];
       setEvolutionState([]);
+      historyRef.current = [];
+      setHistoryState([]);
       setSnapshots(await mlStore.listSnapshots(next.id));
     }
   }, []);
@@ -257,6 +281,11 @@ export function MlProvider({ children }: { children: ReactNode }) {
         }
         evolutionRef.current = storedEvolution;
         setEvolutionState(storedEvolution);
+        const storedHistory = await mlStore.loadHistory(loaded.id);
+        const historyPoints = storedHistory.length > 0 ? storedHistory : historyFromEvolution(storedEvolution);
+        if (cancelled) return;
+        historyRef.current = historyPoints;
+        setHistoryState(historyPoints);
         setSnapshots(await mlStore.listSnapshots(loaded.id));
         setSaveState('saved');
         setStatus('ready');
@@ -325,6 +354,10 @@ export function MlProvider({ children }: { children: ReactNode }) {
       setSummary(storedRun ?? null);
       evolutionRef.current = storedEvolution;
       setEvolutionState(storedEvolution);
+      const storedHistory = await mlStore.loadHistory(id);
+      const historyPoints = storedHistory.length > 0 ? storedHistory : historyFromEvolution(storedEvolution);
+      historyRef.current = historyPoints;
+      setHistoryState(historyPoints);
       setSnapshots(await mlStore.listSnapshots(id));
       setTraining(IDLE_TRAINING);
     },
@@ -385,6 +418,10 @@ export function MlProvider({ children }: { children: ReactNode }) {
         setRun(null);
         setSummary(null);
         runRef.current = null;
+        evolutionRef.current = [];
+        setEvolutionState([]);
+        historyRef.current = [];
+        setHistoryState([]);
         notify(`スキーマを更新しました。型・範囲に合わない ${dropped} 行を除外しました。`);
       } else {
         notify('スキーマを更新しました。');
@@ -491,6 +528,8 @@ export function MlProvider({ children }: { children: ReactNode }) {
     setSummary(null);
     evolutionRef.current = [];
     setEvolutionState([]);
+    historyRef.current = [];
+    setHistoryState([]);
     notify('実測データをすべて削除しました。');
   }, [notify, persistProject]);
 
@@ -544,10 +583,14 @@ export function MlProvider({ children }: { children: ReactNode }) {
       const nextEvolution = [...evolutionRef.current, outcome.entry];
       evolutionRef.current = nextEvolution;
       setEvolutionState(nextEvolution);
+      const nextHistory = upsertHistory(historyRef.current, historyPointFromRun(outcome.run, outcome.decision));
+      historyRef.current = nextHistory;
+      setHistoryState(nextHistory);
       setTraining(IDLE_TRAINING);
       try {
         await mlStore.saveRunSummary(current.id, nextSummary);
         await mlStore.saveEvolution(current.id, nextEvolution);
+        await mlStore.saveHistory(current.id, nextHistory);
       } catch (error) {
         setSaveError(error instanceof Error ? error.message : '学習結果を保存できませんでした。');
       }
@@ -596,6 +639,28 @@ export function MlProvider({ children }: { children: ReactNode }) {
     [],
   );
 
+  const predictAll = useCallback<MlContextValue['predictAll']>(
+    (values) => {
+      const activeRun = runRef.current;
+      if (!activeRun) return [];
+      const output: AlgorithmPrediction[] = [];
+      for (const [id, champion] of Object.entries(activeRun.champions ?? {}) as Array<[AlgorithmId, FittedChampion | undefined]>) {
+        if (!champion) continue;
+        const value = predictOne(champion, values);
+        if (value === null) continue;
+        output.push({
+          algorithmId: id,
+          label: champion.label,
+          value,
+          residualSd: champion.residualSd,
+          isChampion: activeRun.championId === id,
+        });
+      }
+      return output.sort((a, b) => a.value - b.value);
+    },
+    [],
+  );
+
   const saveSnapshot = useCallback(
     async (label: string) => {
       const current = projectRef.current;
@@ -640,6 +705,9 @@ export function MlProvider({ children }: { children: ReactNode }) {
       setSummary(snapshot.summary);
       evolutionRef.current = snapshot.evolution;
       setEvolutionState(snapshot.evolution);
+      const derivedHistory = historyFromEvolution(snapshot.evolution);
+      historyRef.current = derivedHistory;
+      setHistoryState(derivedHistory);
       notify('スナップショットを復元しました。予測には再学習が必要です。');
     },
     [installProject, notify, snapshots],
@@ -672,6 +740,7 @@ export function MlProvider({ children }: { children: ReactNode }) {
       run,
       summary,
       evolution,
+      history,
       snapshots,
       training,
       saveState,
@@ -701,6 +770,7 @@ export function MlProvider({ children }: { children: ReactNode }) {
       clearRows,
       train,
       predict,
+      predictAll,
       canPredict,
       saveSnapshot,
       restoreSnapshot,
@@ -715,6 +785,7 @@ export function MlProvider({ children }: { children: ReactNode }) {
       run,
       summary,
       evolution,
+      history,
       snapshots,
       training,
       saveState,
@@ -736,6 +807,7 @@ export function MlProvider({ children }: { children: ReactNode }) {
       clearRows,
       train,
       predict,
+      predictAll,
       canPredict,
       saveSnapshot,
       restoreSnapshot,

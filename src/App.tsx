@@ -282,7 +282,7 @@ export default function App() {
               <h1>
                 <span className="jp">{tool.japanese}</span>
                 <span>{tool.label}</span>
-                <Badge tone="soft">Phase 1</Badge>
+                <Badge tone="soft">Phase 2</Badge>
               </h1>
               <p>{tool.longDescription}</p>
             </div>
