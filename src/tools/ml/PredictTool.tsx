@@ -4,6 +4,7 @@ import { Badge } from '../../components/ui';
 import { Panel, formatMetric } from './shared';
 import { defaultCategorical, defaultNumeric } from '../../engine/ml/schema';
 import { ALGORITHM_META } from '../../engine/ml/types';
+import { formatClockTime } from '../../lib/format';
 
 export function PredictTool() {
   const { project, run, canPredict, predict, training, train } = useMl();
@@ -219,7 +220,7 @@ export function PredictTool() {
           <ul className="ml-prediction-history">
             {history.map((entry) => (
               <li key={entry.at + entry.value}>
-                <span className="ml-history-time">{entry.at.slice(11, 19)}</span>
+                <span className="ml-history-time">{formatClockTime(entry.at)}</span>
                 <span className="ml-history-label">{entry.label}</span>
                 <b>
                   {formatMetric(entry.value, 1)} {unit}

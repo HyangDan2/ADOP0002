@@ -97,7 +97,17 @@ export async function analyzeMlWithGateway(
   const apiKey = options.apiKey ?? sessionApiKey.get();
 
   if (!settings.enabled || settings.provider === 'local') {
-    return { insights: local, origin: 'local-ml', elapsedMs: stop() };
+    // Answering silently here made the button look broken in the default
+    // (local) configuration: nothing on screen changed. Say why the local
+    // analyzer answered, so the click always has a visible result.
+    return {
+      insights: local,
+      origin: 'local-ml',
+      fallbackReason: settings.provider === 'local'
+        ? 'AI 接続が未設定（ローカルモード）のため、同じ数値からのローカル解析を表示しています。接続設定で外部モデルを使えます。'
+        : 'AI 接続がオフになっているため、同じ数値からのローカル解析を表示しています。接続設定で有効にできます。',
+      elapsedMs: stop(),
+    };
   }
   const validation = validateAiSettings(settings);
   if (!validation.ok) {

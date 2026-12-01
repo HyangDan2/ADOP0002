@@ -330,12 +330,6 @@ export function MlProvider({ children }: { children: ReactNode }) {
     [installProject, notify],
   );
 
-  const createSampleProjectAction = useCallback(async () => {
-    const sample = createSampleProject();
-    await installProject(sample);
-    notify('サンプルプロジェクト「部品原価モデリング（20種×5仕様）」を作成しました。');
-  }, [installProject, notify]);
-
   const selectProject = useCallback(
     async (id: string) => {
       const loaded = await mlStore.loadProject(id);
@@ -363,6 +357,25 @@ export function MlProvider({ children }: { children: ReactNode }) {
     },
     [notify],
   );
+
+  const createSampleProjectAction = useCallback(async () => {
+    const sample = createSampleProject();
+    // The first visit is seeded with this exact project (MlProvider boot →
+    // mlStore.ensureSeed). Without this guard the dashboard's "サンプルを作成"
+    // button created a second copy with the same name and schema.
+    const existing = projects.find((entry) => entry.domain === sample.domain && entry.name === sample.name);
+    if (existing) {
+      if (projectRef.current?.id !== existing.id) await selectProject(existing.id);
+      notify(
+        existing.rows > 0
+          ? `同じサンプルプロジェクトが既にあります（${existing.rows} 行）。既存のプロジェクトを開きました。`
+          : 'サンプルプロジェクトは作成済みです。データ画面で実測行を生成してください。',
+      );
+      return;
+    }
+    await installProject(sample);
+    notify('サンプルプロジェクト「部品原価モデリング（20種×5仕様）」を作成しました。');
+  }, [installProject, notify, projects, selectProject]);
 
   const deleteProject = useCallback(
     async (id: string) => {

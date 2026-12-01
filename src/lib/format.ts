@@ -87,6 +87,24 @@ export function formatTimestamp(iso: string): string {
   }).format(date);
 }
 
+/**
+ * Local wall-clock time (HH:mm:ss) for a stored ISO timestamp.
+ *
+ * Every ML timestamp is stored as an ISO string in UTC; slicing that string
+ * (`.slice(11, 19)`) would print UTC and make a prediction made a minute ago
+ * look nine hours old in KST. Screen output always goes through here.
+ */
+export function formatClockTime(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso;
+  return new Intl.DateTimeFormat('ja-JP', {
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false,
+  }).format(date);
+}
+
 export function timeAgo(iso: string, reference = Date.now()): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return '';

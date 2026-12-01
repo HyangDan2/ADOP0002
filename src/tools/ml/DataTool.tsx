@@ -5,6 +5,7 @@ import { Panel, formatMetric } from './shared';
 import { ProjectCreateForm } from './ProjectCreateForm';
 import { sampleRowDefaults } from '../../engine/ml/sample';
 import { defaultCategorical, defaultNumeric } from '../../engine/ml/schema';
+import { formatTimestamp } from '../../lib/format';
 
 const COUNT_OPTIONS = [50, 100, 200, 500];
 
@@ -397,7 +398,7 @@ export function DataTool() {
             {projects.map((entry) => (
               <li key={entry.id}>
                 <span>
-                  <b>{entry.name}</b> · {entry.rows} 行 · X {entry.features} · {entry.updatedAt.slice(0, 16).replace('T', ' ')}
+                  <b>{entry.name}</b> · {entry.rows} 行 · X {entry.features} · {formatTimestamp(entry.updatedAt)}
                 </span>
                 <span className="ml-project-actions">
                   <button type="button" className="btn btn-sm" onClick={() => void selectProject(entry.id)} disabled={entry.id === project.id}>

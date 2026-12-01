@@ -222,6 +222,13 @@ describe('Phase 2 Visual Research Center', () => {
     await waitForText('250 行', 40_000);
     await go('#/dashboard');
     await waitForElement('evolution-row-2', 90_000);
+
+    // ── F-01: the overview names the model behind each score ──────────────
+    const footNote = byTestId('champion-foot-note')?.textContent ?? '';
+    expect(footNote).toContain('運用チャンピオン');
+    expect(footNote).toContain('再採点');
+    expect(byTestId('leaderboard')?.textContent).toContain('今回の学習で再トレーニングした候補');
+
     await click('research-tab-evolution');
     await waitForElement('vis-evolution-lines');
     expect(byTestId('vis-evolution')?.textContent).toContain('2 ラウンド');

@@ -6,6 +6,7 @@ import { analyzeMlRun, type MlInsight } from '../../engine/ml/insight';
 import { analyzeMlWithGateway } from '../../adapters/mlAi';
 import { loadAiSettings, profileFor, sessionApiKey } from '../../adapters/aiAdapter';
 import { downloadBlob, downloadText } from '../../lib/modelExport';
+import { formatTimestamp } from '../../lib/format';
 import { exportDatasetCsv, exportLeaderboardCsv, exportMlXlsx, exportRunJson, mlFileStem } from '../../lib/mlExport';
 
 const KIND_LABEL: Record<MlInsight['kind'], string> = {
@@ -35,7 +36,8 @@ export function InsightsTool(props: { onOpenConnection: () => void }) {
   }, [local]);
 
   const settings = loadAiSettings();
-  const engine = settings.provider === 'local' || !settings.enabled
+  const localOnly = settings.provider === 'local' || !settings.enabled;
+  const engine = localOnly
     ? 'ローカル解析'
     : `${profileFor(settings.provider)?.label ?? settings.provider}${sessionApiKey.present() ? '' : '（キー未入力）'}`;
 
@@ -94,8 +96,12 @@ export function InsightsTool(props: { onOpenConnection: () => void }) {
           <p className="ml-hint">学習を実行すると、評価結果にもとづくインサイトがここに並びます。</p>
         ) : null}
         {fallbackReason ? (
-          <p className="ml-fallback" data-testid="ai-fallback">
+          <p className="ml-fallback" data-testid="ai-fallback" role="status">
             {fallbackReason}
+          </p>
+        ) : localOnly && run ? (
+          <p className="ml-hint" data-testid="local-mode-hint">
+            AI 接続は未設定です。「AI で分析」を押すと、結果の数値だけを使ったローカル解析を表示します。
           </p>
         ) : null}
         <div className="ml-origin-line">
@@ -170,6 +176,7 @@ export function InsightsTool(props: { onOpenConnection: () => void }) {
               onChange={(event) => setSnapshotLabel(event.target.value)}
               placeholder="ラベル（任意）"
               aria-label="スナップショットのラベル"
+              data-testid="snapshot-label"
             />
             <button
               type="button"
@@ -193,7 +200,7 @@ export function InsightsTool(props: { onOpenConnection: () => void }) {
                     <b>{snapshot.label}</b>
                     <span className="ml-sub">
                       {snapshot.rows} 行 · {snapshot.championLabel} · RMSE {formatMetric(snapshot.championRmse)} ·{' '}
-                      {snapshot.at.slice(0, 16).replace('T', ' ')}
+                      {formatTimestamp(snapshot.at)}
                     </span>
                   </div>
                   <div className="ml-snapshot-actions">
