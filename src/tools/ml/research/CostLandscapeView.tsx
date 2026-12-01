@@ -46,16 +46,17 @@ export function CostLandscapeView() {
     () => (project?.features ?? []).filter((spec) => spec.type === 'numeric'),
     [project],
   );
-  const otherFeatures = useMemo<FeatureSpec[]>(
-    () => (project?.features ?? []).filter((spec) => spec.type !== 'numeric' || (spec.id !== xId && spec.id !== yId)),
-    [project, xId, yId],
-  );
-
   const axes = useMemo(() => {
     const first = xId ?? numericFeatures[0]?.id ?? null;
     const second = yId ?? numericFeatures.find((spec) => spec.id !== first)?.id ?? null;
     return { x: first, y: second };
   }, [xId, yId, numericFeatures]);
+
+  const otherFeatures = useMemo<FeatureSpec[]>(
+    () => (project?.features ?? []).filter((spec) => spec.type !== 'numeric' || (spec.id !== axes.x && spec.id !== axes.y)),
+    [project, axes.x, axes.y],
+  );
+
 
   const defaults = useMemo<Record<string, string | number>>(() => {
     if (!project) return {};

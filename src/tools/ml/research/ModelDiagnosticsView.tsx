@@ -93,13 +93,13 @@ export function ModelDiagnosticsView() {
             <b>{formatMetric(diagnostics?.sdResidual ?? null)}</b>
           </div>
           <div>
-            <span>
-              |残差| 最大 <HelpTip term="2σ 超">残差の標準偏差の 2 倍を超える件数。外れとして個別に確認します。</HelpTip>
-            </span>
+            <span>|残差| 最大</span>
             <b>{formatMetric(Math.max(...residuals.map((value) => Math.abs(value))))}</b>
           </div>
           <div>
-            <span>2σ 超</span>
+            <span>
+              2σ 超 <HelpTip term="2σ 超">残差の標準偏差の 2 倍を超える件数。外れとして個別に確認します。</HelpTip>
+            </span>
             <b>{residuals.filter((value) => Math.abs(value) > 2 * sd).length} 件</b>
           </div>
           <div>

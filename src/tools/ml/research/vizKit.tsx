@@ -141,7 +141,7 @@ export function ChartFrame(props: {
 }
 
 /** A term with a short, always-available explanation (hover, focus or tap). */
-export function HelpTip(props: { term: string; children: ReactNode }) {
+export function HelpTip(props: { term: string; children: ReactNode; showTerm?: boolean }) {
   const [open, setOpen] = useState(false);
   return (
     <span className="viz-help">
@@ -149,22 +149,19 @@ export function HelpTip(props: { term: string; children: ReactNode }) {
         type="button"
         className="viz-help-trigger"
         aria-label={`${props.term} の説明`}
+        title={props.term}
         aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
         onBlur={() => setOpen(false)}
       >
         ?
       </button>
-      <span className="viz-help-term">{props.term}</span>
+      {props.showTerm ? <span className="viz-help-term">{props.term}</span> : null}
       {open ? (
         <span className="viz-help-body" role="note">
           {props.children}
         </span>
-      ) : (
-        <span className="viz-help-body" role="note" hidden>
-          {props.children}
-        </span>
-      )}
+      ) : null}
     </span>
   );
 }
@@ -726,8 +723,8 @@ export function HeatmapChart(props: {
           )}
           <rect x={pad.left} y={pad.top} width={width - pad.left - pad.right} height={height - pad.top - pad.bottom} className="chart-axis" fill="none" />
           {niceTicks(surface.observed.xMin, surface.observed.xMax, 5).map((tick) => {
-            const position = pad.left + ((tick - surface.xValues[0]) / (surface.xValues[surface.xValues.length - 1] - surface.xValues[0] || 1)) * (width - pad.left - pad.right);
-            if (position < pad.left - 1 || position > width - pad.right + 1) return null;
+            const raw = pad.left + ((tick - surface.xValues[0]) / (surface.xValues[surface.xValues.length - 1] - surface.xValues[0] || 1)) * (width - pad.left - pad.right);
+            const position = Math.min(width - pad.right, Math.max(pad.left, raw));
             return (
               <text key={`hx-${tick}`} x={position} y={height - pad.bottom + 14} className="chart-tick" textAnchor="middle">
                 {tickLabel(tick)}
@@ -735,8 +732,8 @@ export function HeatmapChart(props: {
             );
           })}
           {niceTicks(surface.observed.yMin, surface.observed.yMax, 5).map((tick) => {
-            const position = pad.top + (1 - (tick - surface.yValues[0]) / (surface.yValues[surface.yValues.length - 1] - surface.yValues[0] || 1)) * (height - pad.top - pad.bottom);
-            if (position < pad.top - 1 || position > height - pad.bottom + 1) return null;
+            const raw = pad.top + (1 - (tick - surface.yValues[0]) / (surface.yValues[surface.yValues.length - 1] - surface.yValues[0] || 1)) * (height - pad.top - pad.bottom);
+            const position = Math.min(height - pad.bottom, Math.max(pad.top, raw));
             return (
               <text key={`hy-${tick}`} x={pad.left - 8} y={position + 3.5} className="chart-tick" textAnchor="end">
                 {tickLabel(tick)}
@@ -823,14 +820,16 @@ export function Surface3DChart(props: {
 }) {
   const { surface } = props;
   const format = props.format ?? ((value: number) => fmt(value, 0));
-  const [yaw, setYaw] = useState(props.initialYaw ?? -0.62);
-  const [pitch, setPitch] = useState(props.initialPitch ?? 0.9);
+  const [yaw, setYaw] = useState(props.initialYaw ?? -0.9);
+  const [pitch, setPitch] = useState(props.initialPitch ?? 0.62);
   const [zoom, setZoom] = useState(1);
   const [hover, setHover] = useState<{ xi: number; yi: number } | null>(null);
   const dragRef = useRef<{ x: number; y: number; yaw: number; pitch: number } | null>(null);
   const width = 720;
   const height = 470;
   const spanZ = surface.zMax - surface.zMin || 1;
+  /** Relief of the height axis relative to the footprint, so the shape reads. */
+  const zRelief = 0.62;
 
   const nx = surface.xValues.length;
   const ny = surface.yValues.length;
@@ -843,7 +842,7 @@ export function Surface3DChart(props: {
     return (x: number, y: number, z: number) => {
       const centredX = x - 0.5;
       const centredY = y - 0.5;
-      const centredZ = z - 0.5;
+      const centredZ = z - zRelief / 2;
       const rx = centredX * cosY - centredY * sinY;
       const ry = centredX * sinY + centredY * cosY;
       const screenX = rx;
@@ -851,7 +850,7 @@ export function Surface3DChart(props: {
       const depth = ry * cosP + centredZ * sinP;
       return { screenX, screenY, depth };
     };
-  }, [yaw, pitch]);
+  }, [yaw, pitch, zRelief]);
 
   const projected = useMemo(() => {
     const grid: Array<Array<{ screenX: number; screenY: number; depth: number }>> = [];
@@ -859,13 +858,13 @@ export function Surface3DChart(props: {
       const column: Array<{ screenX: number; screenY: number; depth: number }> = [];
       for (let yi = 0; yi < ny; yi += 1) {
         const value = surface.z[xi][yi];
-        const z = Number.isFinite(value) ? (value - surface.zMin) / spanZ : 0;
+        const z = Number.isFinite(value) ? ((value - surface.zMin) / spanZ) * zRelief : 0;
         column.push(rotator(xi / (nx - 1), yi / (ny - 1), z));
       }
       grid.push(column);
     }
     return grid;
-  }, [nx, ny, rotator, surface, spanZ]);
+  }, [nx, ny, rotator, surface, spanZ, zRelief]);
 
   const scale = 300 * zoom;
   const cx = width / 2;
@@ -914,11 +913,40 @@ export function Surface3DChart(props: {
     { x: 0, y: 1 },
   ].map((corner) => toScreen(rotator(corner.x, corner.y, 0)));
 
-  const axisLabels = [
-    { text: surface.xName, at: toScreen(rotator(1.08, -0.04, 0)) },
-    { text: surface.yName, at: toScreen(rotator(-0.04, 1.08, 0)) },
+  const topCorners = [
+    { x: 0, y: 0 },
+    { x: 1, y: 0 },
+    { x: 1, y: 1 },
+    { x: 0, y: 1 },
+  ].map((corner) => toScreen(rotator(corner.x, corner.y, zRelief)));
+
+  const axisLines = [
+    { key: 'x', from: toScreen(rotator(0, 0, 0)), to: toScreen(rotator(1, 0, 0)) },
+    { key: 'y', from: toScreen(rotator(0, 0, 0)), to: toScreen(rotator(0, 1, 0)) },
+    { key: 'z', from: toScreen(rotator(0, 0, 0)), to: toScreen(rotator(0, 0, zRelief)) },
   ];
 
+  const axisLabels = [
+    {
+      text: `${surface.xName}`,
+      at: toScreen(rotator(1.1, 0.06, 0)),
+      min: `${fmt(surface.xValues[0], 0)}`,
+      minAt: toScreen(rotator(0, 0, 0)),
+      max: `${fmt(surface.xValues[surface.xValues.length - 1], 0)}`,
+      maxAt: toScreen(rotator(1, 0, 0)),
+    },
+    {
+      text: `${surface.yName}`,
+      at: toScreen(rotator(0.06, 1.1, 0)),
+      min: `${fmt(surface.yValues[0], 1)}`,
+      minAt: toScreen(rotator(0, 0, 0)),
+      max: `${fmt(surface.yValues[surface.yValues.length - 1], 1)}`,
+      maxAt: toScreen(rotator(0, 1, 0)),
+    },
+  ];
+
+  const zTop = toScreen(rotator(0, 0, zRelief));
+  const zBottom = toScreen(rotator(0, 0, 0));
   const hoveredValue = hover && Number.isFinite(surface.z[hover.xi]?.[hover.yi]) ? surface.z[hover.xi][hover.yi] : null;
 
   return (
@@ -959,8 +987,8 @@ export function Surface3DChart(props: {
             type="button"
             className="btn btn-sm btn-ghost"
             onClick={() => {
-              setYaw(props.initialYaw ?? -0.62);
-              setPitch(props.initialPitch ?? 0.9);
+              setYaw(props.initialYaw ?? -0.9);
+              setPitch(props.initialPitch ?? 0.62);
               setZoom(1);
             }}
           >
@@ -996,6 +1024,19 @@ export function Surface3DChart(props: {
         }}
       >
         <polygon points={baseCorners.map((point) => `${point.x},${point.y}`).join(' ')} className="viz-surface-base" />
+        {baseCorners.map((corner, index) => (
+          <line
+            key={`edge-${index}`}
+            x1={corner.x}
+            y1={corner.y}
+            x2={topCorners[index].x}
+            y2={topCorners[index].y}
+            className="viz-surface-box"
+          />
+        ))}
+        {axisLines.map((line) => (
+          <line key={line.key} x1={line.from.x} y1={line.from.y} x2={line.to.x} y2={line.to.y} className="viz-surface-axis" />
+        ))}
         {quads.map((quad) => {
           const ratio = (quad.value - surface.zMin) / spanZ;
           const active =
@@ -1010,14 +1051,35 @@ export function Surface3DChart(props: {
               className={`viz-surface-quad ${active ? 'active' : ''}`}
               onMouseEnter={() => setHover({ xi: quad.xi, yi: quad.yi })}
               onClick={() => setHover({ xi: quad.xi, yi: quad.yi })}
-            />
+            >
+              <title>
+                {`${surface.xName} ${fmt(surface.xValues[quad.xi], 1)} × ${surface.yName} ${fmt(
+                  surface.yValues[quad.yi],
+                  1,
+                )} → ${format(quad.value)}`}
+              </title>
+            </polygon>
           );
         })}
         {axisLabels.map((label) => (
-          <text key={label.text} x={label.at.x} y={label.at.y} className="chart-label" textAnchor="middle">
-            {label.text}
-          </text>
+          <g key={label.text}>
+            <text x={label.at.x} y={label.at.y} className="chart-label" textAnchor="middle">
+              {label.text}
+            </text>
+            <text x={label.minAt.x - 6} y={label.minAt.y + 10} className="chart-tick" textAnchor="end">
+              {label.min}
+            </text>
+            <text x={label.maxAt.x + 4} y={label.maxAt.y + 10} className="chart-tick">
+              {label.max}
+            </text>
+          </g>
         ))}
+        <text x={zTop.x - 8} y={zTop.y} className="chart-tick" textAnchor="end">
+          {format(surface.zMax)}
+        </text>
+        <text x={zBottom.x - 8} y={zBottom.y} className="chart-tick" textAnchor="end">
+          {format(surface.zMin)}
+        </text>
       </svg>
       <div className="viz-heat-info">
         {hover ? (
